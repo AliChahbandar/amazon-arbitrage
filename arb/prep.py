@@ -72,6 +72,10 @@ def prep_cost_per_unit(
         billable_units = required
         notes.append(f"Needs {required:,} units/month; we assume {units:,}.")
 
+    if center.get("price_is_floor"):
+        result.eligible = False
+        notes.append("Published price is a 'starting at' floor, not a quote. Ask for a real price.")
+
     extras = 0.0
     if needs_polybag:
         fee = center.get("polybag_fee")

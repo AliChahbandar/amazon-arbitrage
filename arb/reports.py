@@ -83,7 +83,9 @@ def category_comparison(session: Session, cfg: Config) -> list[CategoryRow]:
         roi = min(row.avg_roi_pct / 100.0, 1.0)
         speed = min(row.avg_monthly_units / 150.0, 1.0)
         ease = (5 - row.gating_difficulty) / 4.0
-        row.rank_score = round(35 * margin + 35 * roi + 15 * speed + 15 * ease, 1)
+        # One passing deal is not a pattern: shrink the score when the sample is small (1 deal x0.33, 5 deals x0.71).
+        confidence = row.deals_pass / (row.deals_pass + 2)
+        row.rank_score = round((35 * margin + 35 * roi + 15 * speed + 15 * ease) * confidence, 1)
     rows.sort(key=lambda r: (r.rank_score, r.monthly_profit_potential), reverse=True)
     for position, row in enumerate(rows, start=1):
         row.rank = position

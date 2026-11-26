@@ -141,7 +141,18 @@ def breakdown_rows(econ: dict[str, Any]) -> list[dict[str, Any]]:
     return rows
 
 
-templates.env.globals.update(anatomy=anatomy, breakdown_rows=breakdown_rows, STATUS_LABELS=STATUS_LABELS)
+
+
+def static_url(name: str) -> str:
+    """Static file URL with its modification time, so browsers pick up changes after an update."""
+    try:
+        version = int((HERE / "static" / name).stat().st_mtime)
+    except OSError:
+        version = 0
+    return f"/static/{name}?v={version}"
+
+
+templates.env.globals.update(anatomy=anatomy, breakdown_rows=breakdown_rows, STATUS_LABELS=STATUS_LABELS, static_url=static_url)
 
 
 # ------------------------------------------------------------------ app + middleware
@@ -275,6 +286,16 @@ async def http_error(request: Request, exc: HTTPException):
     return templates.TemplateResponse(
         request, "error.html", {"request": request, "status": exc.status_code, "message": message,
                                 "user": request.session.get("user")}, status_code=exc.status_code)
+
+
+@app.exception_handler(Exception)
+async def unexpected_error(request: Request, exc: Exception):
+    """Anything unplanned: log the detail, show a plain page. Never leak a stack trace to the browser."""
+    log.exception("Unhandled error on %s %s", request.method, request.url.path)
+    message = "The page hit an unexpected problem. The details are in the server log. Go back and try again."
+    if request.headers.get("hx-request"):
+        return HTMLResponse(f'<div class="notice notice-bad">{message}</div>', status_code=500)
+    return templates.TemplateResponse(request, "error.html", {"request": request, "status": 500, "message": message}, status_code=500)
 
 
 @app.get("/healthz", include_in_schema=False)
@@ -590,6 +611,11 @@ def suppliers_page(request: Request, session: Session = Depends(db)):
         if q and q not in f"{s.name} {s.brands} {s.notes} {s.location}".lower():
             continue
         rows.append(s)
+    # Most useful first: says yes to Amazon sellers, workable for sole proprietors, verified on their own site.
+    rows.sort(key=lambda s: (
+        s.is_sample, s.do_not_contact, {"yes": 0, "restricted": 1, "unknown": 2, "no": 3}.get(s.amazon_policy, 2),
+        {"yes": 0, "likely": 1, "unknown": 2, "no": 3}.get(s.sole_prop_ok, 2), s.verified.startswith("unverified"), s.name.lower(),
+    ))
     brand_q = params.get("brand", "")
     lookup = email_templates.load_brand_lookup()
     by_name = {s.name: s for s in suppliers}

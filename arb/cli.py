@@ -68,7 +68,7 @@ def run(
 @app.command("import-distributor")
 def import_distributor(
     file: Path = typer.Argument(..., exists=True, readable=True, help="CSV or XLSX price list"),
-    supplier: str = typer.Option(..., "--supplier", "-s", help="Supplier name (created if new)"),
+    supplier: Optional[str] = typer.Option(None, "--supplier", "-s", help="Supplier name (created if new). Defaults to the name in the mapping."),
     mapping: Optional[str] = typer.Option(None, "--mapping", "-m", help="Mapping name in config/mappings (guessed from headers if omitted)"),
     save_mapping_as: Optional[str] = typer.Option(None, "--save-mapping", help="Save the guessed mapping under this name"),
 ):
@@ -80,7 +80,11 @@ def import_distributor(
     init_db()
     if mapping:
         column_mapping = load_mapping(mapping)
-    else:
+        supplier = supplier or column_mapping.supplier
+    if not supplier:
+        typer.secho("Give the supplier a name with --supplier.", fg=typer.colors.RED)
+        raise typer.Exit(1)
+    if not mapping:
         column_mapping = guess_mapping(list(read_table(file).columns), supplier=supplier)
         typer.echo("No mapping given; guessed from the headers:")
         for field, column in column_mapping.columns.items():

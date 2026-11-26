@@ -1,0 +1,205 @@
+# Arbitrage desk
+
+A deal finder and supplier-outreach system for an Amazon FBA wholesale business. It takes supplier price
+lists, looks each product up on Amazon, and ranks the deals by **true net profit, margin and ROI after
+every cost**: referral fee, FBA fee, fuel surcharge, inbound placement, freight, prep center, storage,
+returns, and the seller plan.
+
+It never buys, lists, ships or emails on its own. Purchases are yours to place; an email leaves only when
+one of you clicks Send on that one draft.
+
+---
+
+## Morning checklist for Ali
+
+### 1. Open the dashboard (2 minutes)
+
+```bash
+cd "/Users/alichahbandar/Desktop/amazon arbitrage"
+./run serve
+```
+
+Then open <http://127.0.0.1:8000>. Two accounts exist: **ali** and **partner**. Their passwords were
+generated for you and are in the `.env` file in this folder (`USER1_PASSWORD` and `USER2_PASSWORD`).
+Change both under Settings, then delete those two lines from `.env`.
+
+You are looking at **sample data**. With no Keepa key the app runs in mock mode on 80 invented products
+and four invented supplier price lists, so every screen works. A yellow bar says so on every page.
+
+### 2. What got built
+
+| Area | What it does |
+|---|---|
+| Deals | Sortable table led by net profit, margin and ROI. Every row has a bar showing where the sale price goes and an expandable line-by-line breakdown in four scenarios: 90-day average, today, pessimistic, and FBM. Filter by category, supplier, review status and an optional spend limit. Approve, watch or reject, with your name recorded. |
+| Quick check | Paste a UPC or ASIN and a cost, get the full breakdown at once. |
+| Order planner | Type an amount, see the best way to spend it: one deal or several, with total spend, expected profit, ROI, margin, pessimistic profit and weeks to sell. Notes the risk when one item takes most of the money. |
+| Categories | Ranks categories by net margin, ROI, sell-through speed and gating difficulty. Includes the toy holiday rules. |
+| Prep centers | 11 real US prep centers with published pricing, cost per unit at your volume, default selection, cheapest-versus-default comparison. |
+| Suppliers and outreach | 36 real wholesalers and distributors, a brand-to-distributor lookup for gated brands, a CRM (status, notes, follow-ups, price lists), four email templates, and click-to-send with CAN-SPAM guardrails. Upload a price list on a supplier's page and it goes straight into the deal finder. |
+| Getting started | What wholesalers require, what you can get as sole proprietors today, when an LLC is worth it, and a shared checklist. |
+| Settings | Business details, deal rules, costs, score weights, password. Validated before saving. |
+| Activity | Who added notes, contacted suppliers, approved deals, changed settings. |
+| Command line | `run`, `import-distributor`, `check`, `report`, `fees-check`, `doctor`, `serve`. |
+
+169 automated tests pass, including three fee and margin examples worked out by hand (a $7.99 deodorant,
+a $19.99 detergent, a $14.99 toy at peak fees).
+
+### 3. Accounts and keys to get, and where to paste them
+
+Everything goes in `.env` in this folder. That file is git-ignored and is never committed.
+
+| What | Where to get it | Line in `.env` |
+|---|---|---|
+| **Keepa API key** (needed for real data) | <https://keepa.com/#!api>. A paid data subscription; the smallest plan refills about 20 tokens a minute, which is enough to start. | `KEEPA_API_KEY=` |
+| **Amazon seller account** | <https://sell.amazon.com>. Professional plan, $39.99 a month. | nothing to paste yet |
+| **SP-API credentials** (later, optional) | After the seller account is live. Steps in `docs/SPAPI_SETUP.md`. Gives official fee estimates and tells you whether a listing is gated for your account. | `SPAPI_*`, then `SPAPI_ENABLED=true` |
+| **Email (SMTP)** | Gmail: turn on 2-step verification, create an App Password, use `smtp.gmail.com`, port `587`. Any provider works. | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL` |
+
+After editing `.env`, stop the server (Ctrl+C) and run `./run serve` again. The first run with a Keepa key
+removes the sample suppliers and deals by itself.
+
+### 4. Where to start
+
+- **Prep center.** The default is **Ready Set Prep N Pack** (Helena, Montana): $1.25 a unit, no monthly
+  minimum, $60 one-time registration, no sales tax state. It is the safe choice while volume is unknown.
+  Look at **Urva Prep Center** (Newark, Delaware) next: $0.55 a unit for wholesale, but a $300 monthly
+  minimum, so it wins above roughly 550 units a month and it is close to the NJ/NY/PA distributors.
+  The Prep centers page recalculates this for any volume you type in.
+- **Suppliers to contact first.** *EE Distribution* (toys; its own site says it ships to FBA warehouses,
+  $250 first order). *Wholesale Pet* (its sign-up form has a marketplace-seller option). *Phillips Pet
+  Food & Supplies*, *Norpro*, *Palko Services* and *Frontier Co-op* ask only for a tax ID and resale
+  certificate. Skip *Southern Hobby* (physical stores only) and *Essendant* (winding down).
+- **Before any email can be sent**, fill in Settings > Business details. The business name and postal
+  address go in the footer of every email, so they must be real.
+
+### 5. Top things to review
+
+1. **`QUESTIONS_FOR_ALI.md`**, ranked by importance. The first three change the numbers.
+2. **Check the fee tables against Seller Central once.** Amazon's fee pages could not be read
+   automatically, so the fulfillment, storage and placement numbers come from third-party pages that
+   agree with each other. Run `./run fees-check` to see the list. Details in `DECISIONS.md`.
+3. **Toys bought today miss Christmas.** With a 23-day lead time, stock ordered on November 26 lands about
+   December 19, after the estimated December 10 cutoff. Every toy is flagged, sales are estimated at
+   off-season speed and the pessimistic case includes a 30% markdown. That is why almost no toy passes.
+4. **`DECISIONS.md`** lists every judgment call with a one-line reason.
+5. **The code is committed to git locally but not pushed.** Nothing has been sent to GitHub. To create a
+   private repository: `gh repo create amazon-arbitrage --private --source=. --push`.
+
+---
+
+## Everyday use
+
+```bash
+./run doctor                      # is everything set up?
+./run serve                       # dashboard at http://127.0.0.1:8000
+./run run                         # analyse every imported price list, store the deals
+./run check 012345678905 4.25     # one product: UPC or ASIN, and your cost
+./run report                      # write deals.csv, categories.csv, summary.md to data/reports/
+./run fees-check                  # which fee numbers still need a human check
+./run import-distributor list.xlsx --supplier "Acme Wholesale" --save-mapping acme
+./run set-password ali            # reset a dashboard password
+```
+
+`./run` uses the virtualenv in `.venv`. If that folder is missing (new machine), run `./setup.sh` first.
+
+### Importing a supplier price list
+
+Easiest: open the supplier in the dashboard, upload the CSV or Excel file under "Price lists", then press
+"Run the deal finder".
+
+Each supplier has one saved column mapping in `config/mappings/<name>.yaml`. The importer can guess the
+mapping from the file's headers; `--save-mapping NAME` saves the guess so you can correct it. Copy
+`config/mappings/_template.yaml` to write one by hand. A row with a bad UPC or a missing cost is skipped
+and listed with its row number; it never stops the import.
+
+### Watchlist
+
+A CSV with columns `code,cost,notes` (UPC or ASIN). The sample one is `data/sample/watchlist.csv`.
+
+### How the profit is worked out
+
+```
+net_profit = sale_price - unit_cost (pack-size adjusted)
+  - referral_fee - fba_fee (tier, weight, price band, season)
+  - fuel_surcharge - inbound_placement
+  - freight_supplier_to_prep - prep_center_fees
+  - shipping_prep_to_amazon - storage (by months to sell)
+  - returns_reserve (2%, toys 4%) - seller_plan_allocation
+  - sales tax on the purchase (only until we hold a resale certificate) - defect buffer
+ROI = net_profit / landed_cost        margin = net_profit / sale_price
+```
+
+- **Sale price** is the 90-day average Buy Box. Today's price is shown beside it.
+- **Pessimistic case**: the 90-day low, twice the time to sell, the high end of the placement fee and, for
+  seasonal goods bought for the season, a post-season markdown.
+- **Landed cost** is the cash that leaves before Amazon pays: product, sales tax, freight, prep, shipping to
+  Amazon and the placement fee.
+- **Default filters**: at least $2.00 net profit, 30% ROI, 15% margin, and still profitable in the
+  pessimistic case. Listings are skipped when Amazon was in stock more than 30% of the last 90 days, when
+  there are more than 15 FBA offers, or when the price is more than 15% below its 90-day average.
+- **Flags** warn without hiding the deal: hazmat, gated brand, fuzzy match, unclear pack size, seasonal
+  timing, expiration dated, missing dimensions.
+- **Buy quantity**: my share of sales = monthly sales / (FBA offers + 1); 6 to 8 weeks of stock, in whole
+  supplier cases, never below the supplier minimum. No spending cap unless the spend filter is turned on.
+- **Score (0 to 100)**: net margin 30, ROI 30, velocity 15, competition 12.5, price stability 12.5.
+  Change the weights under Settings.
+
+### Where every number lives
+
+| File | Contents |
+|---|---|
+| `config/fees.yaml` | Amazon fees: size tiers, three fulfillment rate cards (2026 non-peak, holiday peak, estimated 2027), fuel surcharge, storage, inbound placement. Each block has a source URL and the date checked. |
+| `config/categories.yaml` | Categories: referral fee, returns reserve, seasonality, gating notes, toy holiday rules. |
+| `config/prep_centers.yaml` | Prep center pricing with source and date. |
+| `config/costs.yaml` | Our own assumptions: freight, lead times, reserves, default prep center. |
+| `config/rules.yaml` | Filters, flags, quantity rules, score weights. |
+| `config/suppliers_seed.yaml`, `config/brand_distributors.yaml` | Supplier database and the gated-brand lookup. |
+| `config/email_templates/` | The four email templates. |
+
+Nothing about fees or costs is hard-coded.
+
+### Optional daily run (off by default)
+
+Nothing is scheduled. To run the deal finder every morning on this computer, add one line with
+`crontab -e`:
+
+```
+15 7 * * * "/Users/alichahbandar/Desktop/amazon arbitrage/scripts/daily_run.sh"
+```
+
+It imports any price lists in `pricelists/` that have a mapping of the same name, runs the deal finder and
+writes the reports. It logs to `data/daily_run.log`. A GitHub Actions version is in
+`.github/workflows/daily-run.yml`; it only runs when started by hand until you uncomment its schedule.
+
+### Tests
+
+```bash
+PYTHONPATH=. .venv/bin/python -m pytest tests -q
+```
+
+Tests use a pinned copy of the config in `tests/fixtures/config`, so editing fees or rules from the
+dashboard does not break the hand-checked examples. When you correct a fee in `config/fees.yaml`, copy the
+file to `tests/fixtures/config/` and update the expected numbers in `tests/test_fees.py`.
+
+### Hosting it later
+
+See `docs/DEPLOY.md`. A `Dockerfile` and `docker-compose.yml` (with automatic HTTPS) are included. Every
+page is behind login.
+
+### Project layout
+
+```
+arb/
+  fees.py          Amazon fee engine          margin.py     per-unit profit, scenarios
+  prep.py          prep center costs          packsize.py   pack-size math
+  keepa_decode.py  Keepa time and price decoding            market.py  listing snapshot
+  scoring.py       filters, flags, quantity, score          pipeline.py  the run
+  planner.py       order planner              reports.py    category comparison, exports
+  sources/         keepa, mock (sample data), spapi, distributor importer, watchlist, feeds
+  outreach/        email templates, click-to-send mailer
+  web/             dashboard (FastAPI, Jinja, HTMX)
+  cli.py           the ./run commands
+config/            every fee, cost and rule
+docs/              SOURCES.md, DEPLOY.md, SPAPI_SETUP.md
+tests/             169 tests
+```

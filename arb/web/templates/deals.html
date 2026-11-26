@@ -65,7 +65,7 @@
   <tbody>
   {% for d in deals %}
     <tr>
-      <td>
+      <td class="deal-cell">
         <div class="deal-title">{{ d.title }}</div>
         <div class="deal-meta">{% if state.status == 'all' %}<span class="status status-{{ d.status }}">{{ d.status }}</span> {% endif %}{{ cfg.categories.get(d.category_key, {}).get('label', d.category_key) }}, from {{ d.supplier_name }} at {{ d.unit_cost|money }}{% if d.review_status != 'new' %}, <strong>{{ d.review_status }}</strong> by {{ d.reviewed_by }}{% endif %}</div>
         {% if d.status != 'pass' and d.reasons %}<div class="deal-meta neg">{{ d.reasons[0] }}</div>{% endif %}

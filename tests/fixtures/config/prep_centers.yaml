@@ -180,6 +180,7 @@ prep_centers:
     unit_tiers:
       wholesale: [{min_units: 300, price: 0.40}]
       online_arbitrage: null
+    price_is_floor: true            # "starting at" price for qualifying volume: shown, never used as the cheapest
     includes: [pick, FNSKU label, basic prep]
     polybag_fee: null
     bubble_wrap_fee: null

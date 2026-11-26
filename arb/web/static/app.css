@@ -91,7 +91,7 @@ small, .small { font-size: 13px; }
 
 /* ---------------------------------------------------------------- controls */
 button, .btn, input, select, textarea { font: inherit; color: inherit; }
-.btn, button.btn {
+.btn {
   display: inline-flex; align-items: center; gap: 6px; background: var(--surface); border: 1px solid #b8c2d1;
   border-radius: var(--radius); padding: 7px 13px; cursor: pointer; text-decoration: none; color: var(--ink); font-weight: 560;
   line-height: 1.2;
@@ -114,6 +114,8 @@ label { font-weight: 560; font-size: 14px; display: block; margin-bottom: 3px; }
 .check { display: flex; gap: 8px; align-items: flex-start; font-weight: 480; }
 .check input { margin-top: 4px; }
 .filters { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-end; margin-bottom: 12px; }
+.filters input, .filters select, .filters .btn { height: 36px; }
+.filters label { white-space: nowrap; }
 .filters label { font-size: 12.5px; color: var(--muted); font-weight: 520; }
 .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--rule); margin-bottom: 14px; flex-wrap: wrap; }
 .tabs a { padding: 7px 13px; text-decoration: none; color: var(--ink-soft); border-bottom: 3px solid transparent; margin-bottom: -1px; font-weight: 540; }
@@ -123,11 +125,12 @@ label { font-weight: 560; font-size: 14px; display: block; margin-bottom: 3px; }
 /* ---------------------------------------------------------------- panels and tables */
 .panel { background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius); padding: 16px 18px; }
 .panel + .panel { margin-top: 14px; }
+.grid-2 > .panel, .grid-3 > .panel { margin-top: 0; }
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .tablewrap { background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius); overflow-x: auto; }
 table { border-collapse: collapse; width: 100%; }
-th, td { text-align: left; padding: 8px 10px; vertical-align: top; border-bottom: 1px solid var(--rule-soft); }
+th, td { text-align: left; padding: 8px 9px; vertical-align: top; border-bottom: 1px solid var(--rule-soft); }
 thead th {
   font-stretch: 84%; font-weight: 640; font-size: 13.5px; color: var(--ink-soft); background: #f7f9fb;
   border-bottom: 1px solid var(--rule); white-space: nowrap; position: sticky; top: 0;
@@ -150,6 +153,7 @@ td.r, th.r { text-align: right; }
 
 /* ---------------------------------------------------------------- deals */
 .deal-title { font-weight: 600; max-width: 46ch; }
+td.deal-cell { min-width: 270px; }
 .deal-meta { font-size: 13px; color: var(--muted); margin-top: 2px; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
 .chip { font-size: 12px; padding: 1px 7px; border-radius: 10px; background: #edf0f5; color: var(--ink-soft); border: 1px solid #dbe1ea; white-space: nowrap; }
@@ -164,7 +168,7 @@ td.r, th.r { text-align: right; }
 .expander:hover { border-color: var(--rule); }
 
 /* The anatomy bar: where each dollar of the sale price goes. */
-.anatomy { min-width: 190px; }
+.anatomy { min-width: 150px; }
 .bar { display: flex; height: 12px; border-radius: 2px; overflow: hidden; background: var(--rule-soft); }
 .bar i { display: block; height: 100%; }
 .seg-cost { background: var(--seg-cost); }
@@ -174,7 +178,7 @@ td.r, th.r { text-align: right; }
 .seg-profit { background: var(--profit); }
 .bar.is-loss { outline: 2px solid var(--loss); outline-offset: 1px; }
 .anatomy-foot { display: flex; justify-content: space-between; font-size: 12.5px; color: var(--muted); margin-top: 3px; }
-.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--ink-soft); margin: 0 0 10px; }
+.legend { display: flex; gap: 6px 14px; flex-wrap: wrap; font-size: 13px; color: var(--ink-soft); margin: 0 0 10px; max-width: none; }
 .legend i { display: inline-block; width: 11px; height: 11px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
 .bar-lg { height: 26px; border-radius: 3px; }
 
@@ -231,6 +235,8 @@ pre.mail { white-space: pre-wrap; font: inherit; background: #f7f9fb; border: 1p
 .login-formula b { color: #7fd6b3; font-weight: 640; }
 .login-form { padding: 56px 48px; display: flex; flex-direction: column; justify-content: center; max-width: 420px; width: 100%; }
 .login-form input { width: 100%; }
+.login-form .btn { align-self: flex-start; }
+.login-side h1 + p { margin-top: 14px; font-size: 17px; }
 
 /* ---------------------------------------------------------------- small screens */
 @media (max-width: 1100px) {

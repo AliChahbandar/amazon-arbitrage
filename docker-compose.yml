@@ -1,0 +1,33 @@
+# Dashboard behind Caddy, which gets and renews the HTTPS certificate on its own.
+# Usage: set DOMAIN in .env (for example DOMAIN=deals.example.com), then `docker compose up -d --build`.
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HTTPS_ONLY: "true"
+    volumes:
+      - ./data:/data          # database, uploads, reports (back this folder up)
+      - ./config:/app/config  # rules and costs edited from the Settings page
+    expose:
+      - "8000"
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env, for example deals.example.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+
+volumes:
+  caddy_data:
+  caddy_config:

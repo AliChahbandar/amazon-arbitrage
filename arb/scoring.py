@@ -218,7 +218,8 @@ def evaluate(market: MarketData, econ: DealEconomics, rules: Rules) -> tuple[str
     t = rules.thresholds
     base = econ.base
     if base.net_profit < t.min_net_profit:
-        fail.append(f"Net profit ${base.net_profit:.2f} is under ${t.min_net_profit:.2f} per unit.")
+        shown = f"-${abs(base.net_profit):.2f}" if base.net_profit < 0 else f"${base.net_profit:.2f}"
+        fail.append(f"Net profit {shown} is under ${t.min_net_profit:.2f} per unit.")
     if base.roi_pct < t.min_roi_pct:
         fail.append(f"ROI {base.roi_pct:.1f}% is under {t.min_roi_pct:g}%.")
     if base.margin_pct < t.min_margin_pct:

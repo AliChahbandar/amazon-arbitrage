@@ -26,7 +26,7 @@
   <tbody>
   {% for l in plan.lines %}
     <tr>
-      <td><div class="deal-title">{{ l.title }}</div><div class="deal-meta">{{ cfg.categories.get(l.category_key, {}).get('label', l.category_key) }}, from {{ l.supplier_name }}</div>{% if l.weeks_of_stock_flag %}<div class="chips"><span class="chip chip-warn">{{ l.weeks_of_stock_flag }}</span></div>{% endif %}</td>
+      <td><div class="deal-title">{{ l.title }}</div><div class="deal-meta">{{ cfg.categories.get(l.category_key, {}).get('label', l.category_key) }}, from {{ l.supplier_name }}</div>{% if l.weeks_of_stock_flag or l.warnings %}<div class="chips">{% for w in l.warnings %}<span class="chip chip-danger">{{ w }}</span>{% endfor %}{% if l.weeks_of_stock_flag %}<span class="chip chip-warn">{{ l.weeks_of_stock_flag }}</span>{% endif %}</div>{% endif %}</td>
       <td class="r num">{{ l.units|num }}<div class="deal-meta">{{ l.cases|num(0) }} cases</div></td>
       <td class="r"><span class="figure">{{ l.spend|money(0) }}</span></td>
       <td style="min-width:130px"><div class="meter"><i style="width:{{ l.share_of_spend_pct }}%"></i></div><div class="deal-meta num">{{ l.share_of_spend_pct|pct }}</div></td>

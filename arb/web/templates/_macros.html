@@ -22,7 +22,7 @@
 
 {% macro chips(flags, limit=4) %}
 <div class="chips">
-  {% for level in ['danger', 'warn', 'info'] %}{% for f in flags if f.level == level %}<span class="chip {% if level != 'info' %}chip-{{ level }}{% endif %}" title="{{ f.detail }}">{{ f.label }}</span>{% endfor %}{% endfor %}
+  {% for level in ['danger', 'warn', 'info'] %}{% for f in flags if f.level == level and f.key != 'fee_estimate' %}<span class="chip {% if level != 'info' %}chip-{{ level }}{% endif %}" title="{{ f.detail }}">{{ f.label }}</span>{% endfor %}{% endfor %}
 </div>
 {% endmacro %}
 

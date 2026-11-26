@@ -32,3 +32,20 @@ Build log for the Amazon Arbitrage Agent. Newest status at the bottom of each se
   the long-standing ones (2024-2025 guides) and are flagged unverified in the app.
 - Prep centers: 6 read from the company's own pricing page, 2 relayed by a directory, 3 more listed from a
   directory only. Each record says which.
+
+## Final status (2026-11-26)
+
+Everything in the plan is built, tested and running in mock mode. `./run serve` starts the dashboard.
+
+- 169 tests pass (`PYTHONPATH=. .venv/bin/python -m pytest tests -q`).
+- Mock run: 87 supplier lines, 85 deals, 16 pass, 49 fail on the numbers, 20 skipped, 2 codes not found, 0 errors.
+- Every dashboard page and action was exercised through the test client, and the main pages were checked in a browser.
+
+Not verified, stated plainly:
+
+- The Keepa adapter has not been run against the live API (no key). It is tested with a stand-in.
+- The SP-API client has not been run against a live seller account.
+- Sending through a real SMTP server has not been tried (no credentials). The guardrails are tested with a stand-in transport.
+- The Docker image has not been built (the Docker daemon was not running).
+- The fee tables have not been checked against Seller Central (see QUESTIONS_FOR_ALI.md, item 1).
+- Nothing has been pushed to GitHub.

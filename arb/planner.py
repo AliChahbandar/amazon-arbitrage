@@ -40,6 +40,7 @@ class PlanCandidate(BaseModel):
     height_in: float
     weight_lb: float
     size_tier: str = "large_standard"
+    warnings: list[str] = []       # labels of this deal's serious flags, shown on the plan line
 
 
 class PlanLine(BaseModel):
@@ -60,6 +61,7 @@ class PlanLine(BaseModel):
     margin_pct: float
     weeks_to_sell: float
     weeks_of_stock_flag: str = ""
+    warnings: list[str] = []
 
 
 class OrderPlan(BaseModel):
@@ -92,6 +94,7 @@ def candidate_from_deal(deal: Any) -> PlanCandidate:
         length_in=float(market.get("length_in", 10)), width_in=float(market.get("width_in", 8)),
         height_in=float(market.get("height_in", 4)), weight_lb=float(market.get("weight_lb", 1.5)),
         size_tier=str(base.get("size_tier") or "large_standard"),
+        warnings=[f["label"] for f in (deal.flags or []) if f.get("level") == "danger"],
     )
 
 
@@ -145,7 +148,7 @@ def _line(c: PlanCandidate, units: int, ev: _Evaluator, total_spend: float, cfg:
         pessimistic_profit=money(ev.total(c, units, pessimistic=True)), revenue=money(revenue),
         roi_pct=round(profit / spend * 100, 1) if spend > 0 else 0.0,
         margin_pct=round(profit / revenue * 100, 1) if revenue > 0 else 0.0,
-        weeks_to_sell=round(weeks, 1), weeks_of_stock_flag=flag,
+        weeks_to_sell=round(weeks, 1), weeks_of_stock_flag=flag, warnings=c.warnings,
     )
 
 
@@ -223,6 +226,13 @@ def plan_order(candidates: list[PlanCandidate], budget: float, cfg: Config, *, s
     by_id = {c.deal_id: c for c in affordable}
     chosen = {deal_id: n for deal_id, n in (best_units or {}).items() if n > 0}
     total_spend = sum(n * by_id[i].landed_cost for i, n in chosen.items())
+    # Leftover dollars can end up as a unit or two of something. An order that small is not worth placing,
+    # so lines under 2% of the spend are dropped and the money is reported as unspent.
+    if len(chosen) > 1:
+        crumbs = [i for i, n in chosen.items() if n * by_id[i].landed_cost < 0.02 * total_spend]
+        for i in crumbs:
+            del chosen[i]
+        total_spend = sum(n * by_id[i].landed_cost for i, n in chosen.items())
 
     plan.lines = sorted((_line(by_id[i], n, ev, total_spend, cfg) for i, n in chosen.items()),
                         key=lambda line: line.spend, reverse=True)
@@ -266,6 +276,9 @@ def plan_order(candidates: list[PlanCandidate], budget: float, cfg: Config, *, s
             f"${plan.unspent:,.2f} is left unspent: every remaining case either costs more than what is left "
             f"or would push an item past {max_weeks:g} weeks of stock."
         )
+    for line in plan.lines:
+        if line.warnings:
+            plan.notes.append(f"{line.title[:60]} carries a warning: {', '.join(line.warnings).lower()}. Open its breakdown before ordering.")
     for line in plan.lines:
         if line.weeks_of_stock_flag:
             plan.notes.append(f"{line.title[:60]}: {line.weeks_of_stock_flag}. Storage for the extra weeks is included.")
