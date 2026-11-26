@@ -23,6 +23,10 @@ TEMPLATES: dict[str, str] = {
     "price_list_request": "Price list request",
 }
 
+# Templates offered on a deal: the item check plus the general ones.
+DEAL_TEMPLATES: dict[str, str] = {"item_inquiry": "Price and stock check for this item"}
+ALL_TEMPLATES: dict[str, str] = {**TEMPLATES, **DEAL_TEMPLATES}
+
 OPT_OUT_LINE = "If you would rather not hear from us again, reply with \"unsubscribe\" and we will not contact you again."
 FOOTER_MARK = "--"
 
@@ -36,7 +40,7 @@ def _env() -> SandboxedEnvironment:
 
 
 def template_path(key: str) -> Path:
-    if key not in TEMPLATES:
+    if key not in ALL_TEMPLATES:
         raise TemplateError(f"Unknown template: {key}")
     return config_dir() / "email_templates" / f"{key}.txt"
 
@@ -74,6 +78,9 @@ def build_context(
     *,
     brand: str = "",
     last_contact: dt.date | None = None,
+    item_title: str = "",
+    item_code: str = "",
+    quantity: int = 0,
 ) -> dict[str, str]:
     name = (business.get("business_name") or "").strip() or "[BUSINESS NAME]"
     contact = (business.get("contact_name") or "").strip() or "[YOUR NAME]"
@@ -106,6 +113,9 @@ def build_context(
         "brand": brand.strip() or "[BRAND]",
         "last_contact_date": f"{last:%B} {last.day}" if last else "earlier this month",
         "signature": "Best regards,\n" + "\n".join(lines),
+        "item_title": item_title.strip() or "[ITEM]",
+        "item_code": item_code.strip() or "[UPC]",
+        "quantity_phrase": f" (we are considering an opening order of about {quantity:,} units)" if quantity > 0 else "",
     }
 
 
@@ -146,6 +156,17 @@ def load_brand_lookup() -> dict[str, Any]:
     if not path.exists():
         return {"meta": {}, "brands": []}
     return yaml.safe_load(path.read_text()) or {"meta": {}, "brands": []}
+
+
+def match_brand(name: str) -> dict[str, Any] | None:
+    """The gated-brand entry whose name or alias IS this brand (exact, case-insensitive)."""
+    wanted = name.strip().lower()
+    if not wanted:
+        return None
+    for entry in load_brand_lookup().get("brands", []):
+        if wanted == entry["brand"].lower() or wanted in {str(a).lower() for a in entry.get("aliases", [])}:
+            return entry
+    return None
 
 
 def find_brand(query: str) -> list[dict[str, Any]]:

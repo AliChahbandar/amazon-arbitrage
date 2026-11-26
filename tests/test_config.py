@@ -75,3 +75,21 @@ def test_broken_config_is_reported_clearly(config_copy):
     (config_copy / "fees.yaml").unlink()
     with pytest.raises(ConfigError, match="Missing config file"):
         load_config(config_copy, reload=True)
+
+
+def test_older_database_gets_the_new_columns(tmp_path):
+    """A database created before deal-linked emails existed is upgraded in place, keeping its rows."""
+    from sqlalchemy import create_engine, inspect, text
+
+    from arb.db import ensure_columns
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'old.db'}")
+    with engine.begin() as conn:
+        conn.execute(text("CREATE TABLE outreach_emails (id INTEGER PRIMARY KEY, supplier_id INTEGER, subject VARCHAR(300))"))
+        conn.execute(text("INSERT INTO outreach_emails (id, supplier_id, subject) VALUES (1, 7, 'kept')"))
+    assert sorted(ensure_columns(engine)) == ["outreach_emails.deal_id", "outreach_emails.deal_title"]
+    assert ensure_columns(engine) == []                                   # second start: nothing to do
+    assert {"deal_id", "deal_title"} <= {c["name"] for c in inspect(engine).get_columns("outreach_emails")}
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT subject, deal_id FROM outreach_emails")).one() == ("kept", None)
+    engine.dispose()

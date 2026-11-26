@@ -126,6 +126,48 @@ def test_deal_breakdown_and_review_records_the_user(signed_in):
         assert session.scalars(select(Activity).where(Activity.action == "deal_approved", Activity.username == "ali")).first()
 
 
+def test_supplier_outreach_from_a_deal(signed_in):
+    from sqlalchemy import select
+
+    from arb.db import session_scope
+    from arb.models import Deal, OutreachEmail, Supplier
+
+    with session_scope() as session:
+        deal = session.scalars(select(Deal).where(Deal.brand == "Zyliss", Deal.supplier_name != "Watchlist")).one()
+        deal_id, supplier_id, title, code = deal.id, deal.supplier_id, deal.title, deal.code
+        watchlist_id = session.scalars(select(Deal).where(Deal.supplier_name == "Watchlist")).first().id
+        gated_id = session.scalars(select(Deal).where(Deal.brand == "Gillette")).first().id
+
+    row = signed_in.get("/?status=all&q=Zyliss").text
+    assert "Contact supplier" in row and "Not contacted" in row
+    detail = signed_in.get(f"/deals/{deal_id}/detail").text
+    for text in ("Supplier outreach", "Ask about this item", "Ask to open an account", "Ask for a new price list", "Nothing is sent until you click Send"):
+        assert text in detail
+    assert "nobody on file to write to" in signed_in.get(f"/deals/{watchlist_id}/detail").text
+    gated = signed_in.get(f"/deals/{gated_id}/detail").text
+    assert "Getting approved for Gillette" in gated and "Imperial Distributors" in gated and "Draft request" in gated
+
+    csrf = token(signed_in, "/")
+    created = signed_in.post(f"/deals/{deal_id}/emails", data={"template_key": "item_inquiry", "csrf_token": csrf}, follow_redirects=False)
+    assert created.status_code == 303 and created.headers["location"].startswith("/emails/")
+    draft = signed_in.get(created.headers["location"]).text
+    assert "It has not been sent" in draft and "About the deal" in draft and code in draft
+    with session_scope() as session:
+        email = session.scalars(select(OutreachEmail).where(OutreachEmail.deal_id == deal_id)).one()
+        assert (email.status, email.supplier_id, email.sent_at, email.created_by) == ("draft", supplier_id, None, "ali")
+        assert title in email.subject and "opening order of about" in email.body
+        assert session.get(Supplier, supplier_id).status == "not_contacted"          # drafting is not contacting
+    assert "Price and availability check" in signed_in.get(f"/deals/{deal_id}/detail").text   # the draft is listed on the deal
+
+    noted = signed_in.post(f"/deals/{deal_id}/supplier-note", data={"body": "Quoted 5.60 by phone", "csrf_token": csrf})
+    assert noted.status_code == 200 and "Quoted 5.60 by phone" in noted.text
+    with session_scope() as session:
+        note = session.get(Supplier, supplier_id).notes_log[0]
+        assert note.username == "ali" and note.body.startswith("About Zyliss")
+    refused = signed_in.post(f"/deals/{watchlist_id}/emails", data={"template_key": "item_inquiry", "csrf_token": csrf}, follow_redirects=False)
+    assert refused.headers["location"] == "/"
+
+
 def test_posts_need_a_csrf_token(signed_in):
     assert signed_in.post("/run", data={}, follow_redirects=False).status_code == 403
     assert signed_in.post("/run", data={"csrf_token": "forged"}, follow_redirects=False).status_code == 403

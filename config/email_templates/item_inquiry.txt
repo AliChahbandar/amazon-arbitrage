@@ -1,0 +1,21 @@
+Subject: Price and availability check: {{ item_title }}
+
+{{ greeting }}
+
+I am {{ contact_title_phrase }} {{ business_name }}, an online retailer selling through Amazon's FBA program. We are looking at one item from {{ supplier_name }} and would like to confirm the details before ordering:
+
+  Item: {{ item_title }}
+  UPC: {{ item_code }}
+
+Could you please confirm:
+
+  1. The current price and case pack
+  2. Whether it is in stock, and the lead time if it is not
+  3. Your minimum order for this item{{ quantity_phrase }}
+  4. Whether there is a MAP price or any restriction on selling it on Amazon
+
+{{ credentials_paragraph }}
+
+Thank you.
+
+{{ signature }}

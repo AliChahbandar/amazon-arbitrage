@@ -210,6 +210,8 @@ class OutreachEmail(Base):
     __tablename__ = "outreach_emails"
     id: Mapped[int] = mapped_column(primary_key=True)
     supplier_id: Mapped[int] = mapped_column(ForeignKey("suppliers.id"), index=True)
+    deal_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)   # set when drafted from a deal
+    deal_title: Mapped[str] = mapped_column(String(400), default="")
     template_key: Mapped[str] = mapped_column(String(60), default="")
     to_email: Mapped[str] = mapped_column(String(200), default="")
     subject: Mapped[str] = mapped_column(String(300), default="")

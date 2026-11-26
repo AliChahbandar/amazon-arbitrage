@@ -199,3 +199,23 @@ def test_follow_up_reminders(db_session, cfg, draft):
     assert mailer.follow_ups_due(db_session, today + dt.timedelta(days=cfg.costs.outreach.follow_up_after_days)) == [s]
     s.status = "approved"
     assert mailer.follow_ups_due(db_session, today + dt.timedelta(days=30)) == []     # nothing to chase once approved
+
+
+# ------------------------------------------------------------------ outreach from a deal
+def test_item_inquiry_names_the_item(cfg):
+    subject, body = T.draft("item_inquiry", BUSINESS, supplier(), cfg, item_title="Zyliss Lock N' Lift Can Opener",
+                            item_code="085000000389", quantity=582)
+    assert subject == "Price and availability check: Zyliss Lock N' Lift Can Opener"
+    assert "Item: Zyliss Lock N' Lift Can Opener" in body and "UPC: 085000000389" in body
+    assert "opening order of about 582 units" in body and "in stock" in body and "MAP" in body
+    assert T.OPT_OUT_LINE in body and "[ITEM]" not in body
+    _, no_quantity = T.draft("item_inquiry", BUSINESS, supplier(), cfg, item_title="Thing", item_code="1")
+    assert "opening order" not in no_quantity
+
+
+def test_brand_match_is_exact(session_dirs):
+    assert T.match_brand("Gillette")["brand"] == "Procter & Gamble"
+    assert T.match_brand("hasbro")["brand"] == "Hasbro"
+    assert T.match_brand("all")["brand"] == "Henkel"
+    assert T.match_brand("Zyliss") is None and T.match_brand("") is None
+    assert T.match_brand("Gill") is None          # a fragment is not a brand

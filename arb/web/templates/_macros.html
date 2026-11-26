@@ -81,6 +81,8 @@
     <p><span class="status status-{{ d.status }}">{{ {'pass': 'Passes', 'fail': 'Fails', 'skip': 'Skipped'}[d.status] }}</span>
       <span class="muted">score {{ d.score|num }} of 100</span></p>
     {% if d.reasons %}<ul class="flaglist">{% for r in d.reasons %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
+    {% if caller is defined %}{{ caller() }}{% endif %}
+
     {% if d.flags %}
     <h3 style="margin-top:16px">Flags</h3>
     <ul class="flaglist">{% for f in d.flags %}<li><span class="chip {% if f.level != 'info' %}chip-{{ f.level }}{% endif %}">{{ f.label }}</span> {{ f.detail }}</li>{% endfor %}</ul>

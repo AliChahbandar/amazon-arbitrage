@@ -4,6 +4,7 @@
 {% set locked = e.status in ('sent', 'marked_sent') %}
 <div class="pagehead">
   <div><p class="small" style="margin:0"><a href="/suppliers">Suppliers</a> / <a href="/suppliers/{{ s.id }}">{{ s.name }}</a></p><h1>{{ template_label }}</h1>
+    {% if e.deal_id %}<p>About the deal <a href="/?status=all&amp;q={{ e.deal_title[:40]|urlencode }}">{{ e.deal_title }}</a>.</p>{% endif %}
     <p>{% if e.status == 'sent' %}Sent by {{ e.sent_by }} on {{ e.sent_at|nicedate }}.{% elif e.status == 'marked_sent' %}Sent by hand; recorded by {{ e.sent_by }} on {{ e.sent_at|nicedate }}.{% elif e.status == 'failed' %}The last attempt failed: {{ e.error }}{% else %}Draft by {{ e.created_by }}. It has not been sent.{% endif %}</p></div>
   <div class="small muted">Sent: {{ sent.last_hour }} of {{ sent.max_hour }} this hour, {{ sent.last_day }} of {{ sent.max_day }} today</div>
 </div>

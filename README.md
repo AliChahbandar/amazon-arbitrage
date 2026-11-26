@@ -30,18 +30,18 @@ and four invented supplier price lists, so every screen works. A yellow bar says
 
 | Area | What it does |
 |---|---|
-| Deals | Sortable table led by net profit, margin and ROI. Every row has a bar showing where the sale price goes and an expandable line-by-line breakdown in four scenarios: 90-day average, today, pessimistic, and FBM. Filter by category, supplier, review status and an optional spend limit. Approve, watch or reject, with your name recorded. |
+| Deals | Sortable table led by net profit, margin and ROI. Every row has a bar showing where the sale price goes and an expandable line-by-line breakdown in four scenarios: 90-day average, today, pessimistic, and FBM. Filter by category, supplier, review status and an optional spend limit. Approve, watch or reject, with your name recorded. **Contact supplier** on a deal opens that supplier's outreach record right there: status, drafts for an item price-and-stock check, account request or follow-up, notes, and for gated brands the distributors to ask for invoices. |
 | Quick check | Paste a UPC or ASIN and a cost, get the full breakdown at once. |
 | Order planner | Type an amount, see the best way to spend it: one deal or several, with total spend, expected profit, ROI, margin, pessimistic profit and weeks to sell. Notes the risk when one item takes most of the money. |
 | Categories | Ranks categories by net margin, ROI, sell-through speed and gating difficulty. Includes the toy holiday rules. |
 | Prep centers | 11 real US prep centers with published pricing, cost per unit at your volume, default selection, cheapest-versus-default comparison. |
-| Suppliers and outreach | 36 real wholesalers and distributors, a brand-to-distributor lookup for gated brands, a CRM (status, notes, follow-ups, price lists), four email templates, and click-to-send with CAN-SPAM guardrails. Upload a price list on a supplier's page and it goes straight into the deal finder. |
+| Suppliers and outreach | 36 real wholesalers and distributors, a brand-to-distributor lookup for gated brands, a CRM (status, notes, follow-ups, price lists), five email templates, and click-to-send with CAN-SPAM guardrails. Upload a price list on a supplier's page and it goes straight into the deal finder. |
 | Getting started | What wholesalers require, what you can get as sole proprietors today, when an LLC is worth it, and a shared checklist. |
 | Settings | Business details, deal rules, costs, score weights, password. Validated before saving. |
 | Activity | Who added notes, contacted suppliers, approved deals, changed settings. |
 | Command line | `run`, `import-distributor`, `check`, `report`, `fees-check`, `doctor`, `serve`. |
 
-169 automated tests pass, including three fee and margin examples worked out by hand (a $7.99 deodorant,
+173 automated tests pass, including three fee and margin examples worked out by hand (a $7.99 deodorant,
 a $19.99 detergent, a $14.99 toy at peak fees).
 
 ### 3. Accounts and keys to get, and where to paste them
@@ -201,5 +201,5 @@ arb/
   cli.py           the ./run commands
 config/            every fee, cost and rule
 docs/              SOURCES.md, DEPLOY.md, SPAPI_SETUP.md
-tests/             169 tests
+tests/             173 tests
 ```

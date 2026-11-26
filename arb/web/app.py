@@ -357,7 +357,7 @@ def filtered_deals(session: Session, cfg, params) -> tuple[list[Deal], dict[str,
     supplier = params.get("supplier", "")
     query = (params.get("q") or "").strip().lower()
     sort = params.get("sort", "net_profit") if params.get("sort", "net_profit") in SORTS else "net_profit"
-    direction = params.get("dir", "desc")
+    direction = params.get("dir", "asc" if sort == "title" else "desc")
     spend_raw = (params.get("spend_custom") or params.get("spend") or "").strip()
     review = params.get("review", "")
 
@@ -414,26 +414,86 @@ def deals_page(request: Request, session: Session = Depends(db)):
         "avg_roi": sum(d.roi_pct for d in passing) / len(passing) if passing else 0,
         "monthly_profit": sum(d.net_profit * d.my_monthly_share for d in passing),
     }
+    supplier_by_id = {s.id: s for s in session.scalars(select(Supplier)).all()}
     return page(request, "deals.html", session, deals=shown, total=len(deals), state=state, suppliers=suppliers,
-                last_run=last_run, summary=summary, follow_ups=mailer.follow_ups_due(session))
+                last_run=last_run, summary=summary, supplier_by_id=supplier_by_id)
+
+
+def _deal(session: Session, deal_id: int) -> Deal:
+    deal = session.get(Deal, deal_id)
+    if deal is None:
+        raise HTTPException(404, "That deal no longer exists. Reload the page.")
+    return deal
+
+
+def deal_detail_response(request: Request, session: Session, deal: Deal, **extra: Any) -> HTMLResponse:
+    """The expandable deal panel: cost breakdown plus the outreach record for the deal's supplier."""
+    supplier = session.get(Supplier, deal.supplier_id)
+    gated = next((f for f in deal.flags or [] if f.get("key") == "gated_brand"), None)
+    brand_entry = email_templates.match_brand(deal.brand) if gated else None
+    distributors = []
+    if brand_entry:
+        by_name = {s.name: s for s in session.scalars(select(Supplier)).all()}
+        distributors = [{**d, "supplier": by_name.get(d["name"])} for d in brand_entry.get("distributors", [])]
+    emails = session.scalars(
+        select(OutreachEmail).where(OutreachEmail.deal_id == deal.id).order_by(OutreachEmail.created_at.desc()).limit(6)
+    ).all()
+    context = {
+        "request": request, "d": deal, "cfg": load_config(), "csrf": csrf_token(request), "weeks_per_month": WEEKS_PER_MONTH,
+        "supplier": supplier, "can_contact": bool(supplier and supplier.kind != "watchlist"), "deal_emails": emails,
+        "notes": supplier.notes_log[:3] if supplier else [], "brand_entry": brand_entry, "distributors": distributors,
+        "today": dt.date.today(), **extra,
+    }
+    return templates.TemplateResponse(request, "_deal_detail.html", context)
 
 
 @app.get("/deals/{deal_id}/detail", response_class=HTMLResponse)
 def deal_detail(request: Request, deal_id: int, session: Session = Depends(db)):
-    deal = session.get(Deal, deal_id)
-    if deal is None:
-        raise HTTPException(404, "That deal no longer exists. Reload the page.")
-    return templates.TemplateResponse(request, "_deal_detail.html", {
-        "request": request, "d": deal, "cfg": load_config(), "csrf": csrf_token(request), "weeks_per_month": WEEKS_PER_MONTH,
-    })
+    return deal_detail_response(request, session, _deal(session, deal_id))
+
+
+@app.post("/deals/{deal_id}/emails", **POST)
+def deal_email_create(request: Request, deal_id: int, template_key: str = Form(...), session: Session = Depends(db),
+                      user: str = Depends(current_user)):
+    """Draft (never send) an email to this deal's supplier, filled in with the item."""
+    deal = _deal(session, deal_id)
+    supplier = session.get(Supplier, deal.supplier_id)
+    if supplier is None or supplier.kind == "watchlist":
+        flash(request, "This cost came from the watchlist, so there is no supplier to write to.", "warn")
+        return RedirectResponse("/", status_code=303)
+    try:
+        subject, body = email_templates.draft(
+            template_key, get_business(session), supplier, load_config(), brand=deal.brand,
+            item_title=deal.title, item_code=deal.code, quantity=deal.qty_suggested,
+        )
+    except email_templates.TemplateError as exc:
+        flash(request, str(exc), "bad")
+        return RedirectResponse("/", status_code=303)
+    email = OutreachEmail(supplier_id=supplier.id, deal_id=deal.id, deal_title=deal.title, template_key=template_key,
+                          to_email=supplier.email, subject=subject, body=body, created_by=user)
+    session.add(email)
+    session.flush()
+    return RedirectResponse(f"/emails/{email.id}", status_code=303)
+
+
+@app.post("/deals/{deal_id}/supplier-note", response_class=HTMLResponse, **POST)
+def deal_supplier_note(request: Request, deal_id: int, body: str = Form(""), session: Session = Depends(db),
+                       user: str = Depends(current_user)):
+    deal = _deal(session, deal_id)
+    supplier = session.get(Supplier, deal.supplier_id)
+    if supplier is not None and body.strip():
+        session.add(SupplierNote(supplier_id=supplier.id, username=user, kind="note",
+                                 body=f"About {deal.title[:80]}: {body.strip()[:3900]}"))
+        log_activity(session, user, "note", "supplier", supplier.id, f"{supplier.name}: {body.strip()[:200]}")
+        session.flush()
+        session.refresh(supplier)
+    return deal_detail_response(request, session, deal, note_saved=bool(body.strip()))
 
 
 @app.post("/deals/{deal_id}/review", response_class=HTMLResponse, **POST)
 def deal_review(request: Request, deal_id: int, decision: str = Form(...), note: str = Form(""),
                 session: Session = Depends(db), user: str = Depends(current_user)):
-    deal = session.get(Deal, deal_id)
-    if deal is None:
-        raise HTTPException(404, "That deal no longer exists. Reload the page.")
+    deal = _deal(session, deal_id)
     if decision not in {"approved", "rejected", "watching", "new"}:
         raise HTTPException(400, "Unknown decision.")
     deal.review_status = decision
@@ -442,10 +502,7 @@ def deal_review(request: Request, deal_id: int, decision: str = Form(...), note:
     deal.reviewed_at = utcnow()
     log_activity(session, user, f"deal_{decision}", "deal", deal.id, f"{deal.title[:120]} {('- ' + note.strip()) if note.strip() else ''}")
     session.flush()
-    return templates.TemplateResponse(request, "_deal_detail.html", {
-        "request": request, "d": deal, "cfg": load_config(), "csrf": csrf_token(request), "weeks_per_month": WEEKS_PER_MONTH,
-        "saved": True,
-    })
+    return deal_detail_response(request, session, deal, saved=True)
 
 
 @app.post("/run", **POST)
@@ -783,7 +840,7 @@ def email_page(request: Request, email_id: int, session: Session = Depends(db)):
     return page(request, "email.html", session, e=email, s=supplier,
                 problems=mailer.send_problems(session, email, supplier, get_env(), cfg) if email.status in ("draft", "failed") else [],
                 sent=mailer.sent_counts(session, cfg), footer=email_templates.footer(get_business(session)),
-                template_label=email_templates.TEMPLATES.get(email.template_key, email.template_key))
+                template_label=email_templates.ALL_TEMPLATES.get(email.template_key, email.template_key))
 
 
 @app.post("/emails/{email_id}/save", **POST)

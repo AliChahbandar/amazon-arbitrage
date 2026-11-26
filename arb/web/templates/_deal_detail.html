@@ -1,6 +1,78 @@
 {% import "_macros.html" as ui %}
 <div id="detail-{{ d.id }}">
-  {{ ui.detail(d, cfg, weeks_per_month) }}
+  {% call ui.detail(d, cfg, weeks_per_month) %}
+  <section class="outreach" data-outreach>
+    <h3>Supplier outreach</h3>
+    {% if not supplier %}
+      <p class="muted">The supplier record for this deal no longer exists.</p>
+    {% elif not can_contact %}
+      <p class="muted">This cost came from your watchlist, not a supplier price list, so there is nobody on file to write to. Add the supplier under <a href="/suppliers">Suppliers</a> and import their price list to contact them from here.</p>
+    {% else %}
+      <p class="outreach-head">
+        <a href="/suppliers/{{ supplier.id }}"><strong>{{ supplier.name }}</strong></a>
+        <span class="chip {{ 'chip-ok' if supplier.status == 'approved' else ('chip-danger' if supplier.status == 'rejected' else ('chip-warn' if supplier.status != 'not_contacted' else '')) }}">{{ supplier.status_label }}</span>
+        {% if supplier.is_sample %}<span class="chip chip-warn">sample</span>{% endif %}
+      </p>
+      <dl class="kv">
+        {% if supplier.last_contacted_at %}<dt>Last contact</dt><dd>{{ supplier.last_contacted_at|nicedate }} by {{ supplier.last_contacted_by }}</dd>{% endif %}
+        {% if supplier.follow_up_date %}<dt>Follow up</dt><dd class="{{ 'neg' if supplier.follow_up_date <= today else '' }}">{{ supplier.follow_up_date|nicedate }}{% if supplier.follow_up_date <= today %} (due){% endif %}</dd>{% endif %}
+        <dt>Reach them</dt><dd>{% if supplier.email %}{{ supplier.email }}{% elif supplier.contact_url or supplier.account_url %}<a href="{{ supplier.contact_url or supplier.account_url }}" target="_blank" rel="noopener noreferrer">Contact page</a> (no public email on file){% else %}No contact details on file yet{% endif %}{% if supplier.phone %}, {{ supplier.phone }}{% endif %}</dd>
+        {% if supplier.moq_note %}<dt>Minimum order</dt><dd>{{ supplier.moq_note }}</dd>{% endif %}
+      </dl>
+      {% if supplier.do_not_contact %}
+        <div class="notice notice-bad" style="margin-top:8px">Marked do-not-contact. Nothing can be drafted or sent.</div>
+      {% else %}
+        <div class="outreach-actions">
+          <form method="post" action="/deals/{{ d.id }}/emails"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="template_key" value="item_inquiry"><button class="btn btn-primary btn-small">Ask about this item</button></form>
+          {% if supplier.status == 'not_contacted' %}
+          <form method="post" action="/deals/{{ d.id }}/emails"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="template_key" value="first_inquiry"><button class="btn btn-small">Ask to open an account</button></form>
+          {% else %}
+          <form method="post" action="/deals/{{ d.id }}/emails"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="template_key" value="follow_up"><button class="btn btn-small">Follow up</button></form>
+          {% endif %}
+          <form method="post" action="/deals/{{ d.id }}/emails"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="template_key" value="price_list_request"><button class="btn btn-small">Ask for a new price list</button></form>
+        </div>
+        <p class="small muted">Each button opens a draft with this item filled in. Nothing is sent until you click Send on the draft.</p>
+      {% endif %}
+
+      {% if deal_emails %}
+      <ul class="log outreach-log">
+        {% for e in deal_emails %}<li><a href="/emails/{{ e.id }}">{{ e.subject }}</a> <span class="chip {{ {'sent': 'chip-ok', 'marked_sent': 'chip-ok', 'failed': 'chip-danger'}.get(e.status, '') }}">{{ {'draft': 'Draft', 'sent': 'Sent', 'marked_sent': 'Sent by hand', 'failed': 'Failed'}[e.status] }}</span> <time>{{ (e.sent_at or e.created_at)|nicedate }}, {{ e.sent_by or e.created_by }}</time></li>{% endfor %}
+      </ul>
+      {% endif %}
+
+      <form class="outreach-note" hx-post="/deals/{{ d.id }}/supplier-note" hx-target="#detail-{{ d.id }}" hx-swap="outerHTML">
+        <input type="text" name="body" placeholder="Note about this supplier (a call, a quote, a no)" aria-label="Note about this supplier" required>
+        <button class="btn btn-small">Save note</button>
+      </form>
+      {% if notes %}
+      <ul class="log outreach-log">
+        {% for n in notes %}<li><span class="who">{{ n.username }}</span> <time>{{ n.created_at|nicedate }}</time><div>{{ n.body }}</div></li>{% endfor %}
+      </ul>
+      {% endif %}
+    {% endif %}
+
+    {% if brand_entry %}
+    <h3 style="margin-top:14px">Getting approved for {{ d.brand }}</h3>
+    <p class="small">{{ brand_entry.route }}</p>
+    {% if distributors %}
+    <ul class="log outreach-log">
+      {% for dist in distributors %}
+      <li class="dist">
+        <div>{% if dist.supplier %}<a href="/suppliers/{{ dist.supplier.id }}">{{ dist.name }}</a>{% else %}{{ dist.name }}{% endif %}
+          {% if dist.confidence == 'site' %}<span class="chip chip-ok">named on their site</span>{% else %}<span class="chip chip-warn">usual route, confirm</span>{% endif %}
+          {% if dist.supplier and dist.supplier.status != 'not_contacted' %}<span class="chip">{{ dist.supplier.status_label }}</span>{% endif %}
+          {% if dist.note %}<div class="small muted">{{ dist.note }}</div>{% endif %}</div>
+        {% if dist.supplier and not dist.supplier.do_not_contact %}
+        <form method="post" action="/suppliers/{{ dist.supplier.id }}/emails"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="template_key" value="brand_authorization"><input type="hidden" name="brand" value="{{ d.brand }}"><button class="btn btn-small">Draft request</button></form>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+    {% endif %}
+  </section>
+  {% endcall %}
+
   <form class="reviewbar" hx-post="/deals/{{ d.id }}/review" hx-target="#detail-{{ d.id }}" hx-swap="outerHTML">
     <input type="text" name="note" value="{{ d.review_note }}" placeholder="Note for your partner (optional)" aria-label="Review note">
     <button class="btn btn-go btn-small" name="decision" value="approved">Approve to buy</button>

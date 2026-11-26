@@ -175,10 +175,34 @@ def get_or_create_supplier(session: Session, name: str, *, is_sample: bool = Fal
     return supplier
 
 
+# Columns added after the first release: (table, column, SQL type). Added in place so existing data is kept.
+ADDED_COLUMNS = [
+    ("outreach_emails", "deal_id", "INTEGER"),
+    ("outreach_emails", "deal_title", "VARCHAR(400) DEFAULT ''"),
+]
+
+
+def ensure_columns(engine) -> list[str]:
+    """Add any column the code expects but an older database file does not have yet."""
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(engine)
+    added = []
+    for table, column, sql_type in ADDED_COLUMNS:
+        if table not in inspector.get_table_names():
+            continue
+        if column not in {c["name"] for c in inspector.get_columns(table)}:
+            with engine.begin() as conn:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {column} {sql_type}"))
+            added.append(f"{table}.{column}")
+    return added
+
+
 def init_db(url: str | None = None) -> dict[str, Any]:
     """Create tables and seed users, business profile and the supplier database. Safe to call every start."""
     engine = get_engine(url)
     Base.metadata.create_all(engine)
+    ensure_columns(engine)
     with session_scope(url) as session:
         users = seed_users(session)
         seed_business(session)

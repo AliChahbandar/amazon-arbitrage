@@ -37,7 +37,7 @@ Build log for the Amazon Arbitrage Agent. Newest status at the bottom of each se
 
 Everything in the plan is built, tested and running in mock mode. `./run serve` starts the dashboard.
 
-- 169 tests pass (`PYTHONPATH=. .venv/bin/python -m pytest tests -q`).
+- 173 tests pass (`PYTHONPATH=. .venv/bin/python -m pytest tests -q`).
 - Mock run: 87 supplier lines, 85 deals, 16 pass, 49 fail on the numbers, 20 skipped, 2 codes not found, 0 errors.
 - Every dashboard page and action was exercised through the test client, and the main pages were checked in a browser.
 
@@ -49,3 +49,14 @@ Not verified, stated plainly:
 - The Docker image has not been built (the Docker daemon was not running).
 - The fee tables have not been checked against Seller Central (see QUESTIONS_FOR_ALI.md, item 1).
 - Nothing has been pushed to GitHub.
+
+## Update: deals page tidy-up and outreach on the deal
+
+- Deals page simplified: slimmer summary strip, one filter row (search, category, supplier, sort) with the
+  rest under "More filters", eight columns instead of nine, at most three warning chips per row, the
+  colour key moved under the table.
+- "Contact supplier" on each deal opens the supplier's outreach record inside the deal: status, contact
+  details, draft buttons (item price-and-stock check, account request or follow-up, new price list), emails
+  already written about that deal, notes, and for gated brands the distributors to ask for invoices.
+- New email template `item_inquiry`, filled in with the item, its UPC and the suggested quantity.
+- Emails drafted from a deal remember the deal. Existing databases get the two new columns on start.
