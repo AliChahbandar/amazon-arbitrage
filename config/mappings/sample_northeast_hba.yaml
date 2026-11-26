@@ -1,0 +1,16 @@
+# Column mapping for one supplier's price list. One file per supplier.
+supplier: Northeast HBA Wholesale (SAMPLE)
+sheet: null          # Excel sheet name or index; null = first sheet
+header_row: 0        # 0 = headers on the first row
+columns:             # our field: the column header in the supplier's file (null = not in the file)
+  upc: UPC
+  asin: null
+  title: Description
+  brand: Brand
+  case_pack: Case Pack
+  case_cost: Case Cost
+  unit_cost: null
+  moq: MOQ
+  pack_qty: null
+moq_unit: cases      # cases | units
+notes: Sample file for mock mode.

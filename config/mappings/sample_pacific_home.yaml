@@ -1,0 +1,15 @@
+supplier: Pacific Home & Kitchen Supply (SAMPLE)
+sheet: null
+header_row: 0
+columns:
+  upc: upc_code
+  asin: null
+  title: item
+  brand: brand_name
+  case_pack: pack
+  case_cost: case_price
+  unit_cost: null
+  moq: min_cases
+  pack_qty: null
+moq_unit: cases
+notes: Sample file for mock mode. Prices carry a dollar sign and thousands separators.

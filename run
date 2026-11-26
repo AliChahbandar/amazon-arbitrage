@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Launcher: ./run run | serve | check | report | fees-check | doctor | import-distributor
+# Runs the app from this folder's virtualenv without needing the package to be installed.
+set -euo pipefail
+DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [ ! -x "$DIR/.venv/bin/python" ]; then
+  echo "No virtualenv yet. Run:  ./setup.sh" >&2
+  exit 1
+fi
+PYTHONPATH="$DIR${PYTHONPATH:+:$PYTHONPATH}" exec "$DIR/.venv/bin/python" -m arb "$@"

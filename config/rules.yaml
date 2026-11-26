@@ -1,0 +1,108 @@
+# Deal filters, flags, buy quantity and scoring. Editable from the dashboard (Settings) or by hand.
+
+thresholds:
+  min_net_profit: 2.00            # dollars per unit
+  min_roi_pct: 30.0
+  min_margin_pct: 15.0
+  require_pessimistic_profit: true  # pessimistic-case profit must be above zero
+
+skip_rules:                       # a deal that trips one of these is marked "skip", never deleted
+  max_amazon_instock_pct_90d: 30.0  # Amazon itself in stock more than this share of the last 90 days
+  max_fba_offers: 15
+  max_price_drop_pct_90d: 15.0      # today's Buy Box vs the 90-day average
+
+flags:                            # flags warn, they do not skip
+  fuzzy_match_threshold: 0.45       # title similarity below this (0-1) raises "fuzzy match"
+  gated_brands:
+    # Consumer-goods houses
+    - Procter & Gamble
+    - Tide
+    - Gain
+    - Downy
+    - Dawn
+    - Cascade
+    - Gillette
+    - Old Spice
+    - Secret
+    - Pantene
+    - Head & Shoulders
+    - Crest
+    - Oral-B
+    - Olay
+    - Febreze
+    - Bounty
+    - Charmin
+    - Pampers
+    - Unilever
+    - Dove
+    - Degree
+    - Axe
+    - Suave
+    - TRESemme
+    - Vaseline
+    - Henkel
+    - Persil
+    - all
+    - Snuggle
+    - Dial
+    - Schwarzkopf
+    - Colgate
+    - Palmolive
+    - Clorox
+    - Lysol
+    - Neutrogena
+    - Aveeno
+    - Listerine
+    - L'Oreal
+    - Cetaphil
+    - CeraVe
+    # Major toy brands
+    - LEGO
+    - Hasbro
+    - Mattel
+    - Barbie
+    - Hot Wheels
+    - Fisher-Price
+    - Funko
+    - Nerf
+    - Play-Doh
+    - Monopoly
+    - Pokemon
+    - Nintendo
+    - Disney
+    - Melissa & Doug
+    - Spin Master
+    - PAW Patrol
+    - Crayola
+  hazmat_keywords: [aerosol, spray can, flammable, lithium, butane, bleach, nail polish, perfume, cologne, hand sanitizer]
+
+buy_quantity:
+  weeks_of_stock_min: 6
+  weeks_of_stock_max: 8
+  # My share of sales = estimated monthly sales / (FBA offers + 1).
+  # Suggested quantity is rounded to full case packs and raised to the supplier MOQ when the MOQ is higher.
+
+spend_filter:                     # optional: hide deals whose minimum order costs more than this
+  enabled: false
+  max_min_order_cost: 3000
+  presets: [1000, 3000, 5000]
+
+planner:
+  max_weeks_of_stock: 26          # the planner may go past 8 weeks if the money is still best spent there
+  concentration_warning_pct: 50   # show a risk note when one item takes more than this share of spend
+
+scoring:
+  # Score = sum(weight x component), each component scaled 0-1. Weights must add to 100.
+  weights:
+    margin: 30
+    roi: 30
+    velocity: 15
+    competition: 12.5
+    stability: 12.5
+  full_marks:                     # value at which a component earns its full weight
+    margin_pct: 35.0              # net margin of 35%+ scores 1.0
+    roi_pct: 100.0                # ROI of 100%+ scores 1.0
+    monthly_units_my_share: 150   # my share of 150+ units a month scores 1.0
+    fba_offers_best: 2            # 2 or fewer FBA offers scores 1.0; max_fba_offers scores 0
+    price_range_pct_best: 5.0     # 90-day (avg - low) / avg of 5% or less scores 1.0; 30%+ scores 0
+    price_range_pct_worst: 30.0

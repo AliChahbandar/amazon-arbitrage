@@ -1,0 +1,10 @@
+# Optional product feeds (CSV or JSON URLs that a supplier or affiliate network has given us access to).
+# OFF by default. The adapter checks robots.txt, rate-limits, and never logs in or bypasses bot protection.
+feeds: []
+# Example:
+#  - name: Example Wholesale daily feed
+#    enabled: false
+#    url: https://example.com/feeds/products.csv
+#    format: csv            # csv | json
+#    min_seconds_between_requests: 10
+#    columns: {code: upc, cost: wholesale_price, title: name, brand: brand}

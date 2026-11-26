@@ -1,0 +1,15 @@
+supplier: Heartland Grocery & Pet (SAMPLE)
+sheet: null
+header_row: 0
+columns:
+  upc: Barcode
+  asin: null
+  title: Item Description
+  brand: Vendor
+  case_pack: Case Qty
+  case_cost: Case $
+  unit_cost: null
+  moq: Min Cases
+  pack_qty: null
+moq_unit: cases
+notes: Sample file for mock mode.

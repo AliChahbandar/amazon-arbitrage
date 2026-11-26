@@ -1,0 +1,172 @@
+# Product categories. Add a block to add a category; nothing in the code is category-specific.
+# Referral fees were read from Amazon's own page on the date below.
+
+meta:
+  referral_source_url: https://sell.amazon.com/pricing
+  referral_checked: 2026-11-26
+  verified_against_amazon: true
+
+categories:
+  toys:
+    label: Toys & Games
+    amazon_category: Toys and Games
+    keepa_root_categories: [165793011]
+    keywords: [toy, toys, game, games, puzzle, lego, doll, plush, playset, action figure, board game, card game]
+    referral:
+      tiers: [{max_price: null, pct: 15.0}]
+      min_fee: 0.30
+    typical_size_tier: large_standard
+    returns_reserve_pct: 4.0
+    gating_difficulty: 4          # 1 = open, 5 = very hard
+    gating_notes: >-
+      Category is open for FBA most of the year, but the big brands (LEGO, Hasbro, Mattel, Funko, Disney,
+      Pokemon, Nintendo, Melissa & Doug, Spin Master) are brand-gated and need authorized invoices.
+      Approvals tighten October through January.
+    needs_polybag: false
+    expiration_dated: false
+    seasonality:
+      seasonal: true
+      peak_months: [10, 11, 12]
+      # The last day inventory should be checked in at Amazon to sell before Christmas.
+      season_inbound_cutoff: 2026-12-10
+      season_end: 2026-12-24
+      post_season_markdown_pct: 30    # pessimistic case: price drop for stock that lands after the season
+      offseason_velocity_factor: 0.45 # January-September sales as a share of Q4 sales
+    holiday_rules:
+      year: 2026
+      verified_against_amazon: false
+      source_url: https://myamazonguy.com/amazon-product-launch/get-approved-to-sell-toys-on-amazon/
+      cross_check_urls:
+        - https://kamranshahzad.com/blog/amazon-fba-toys-eligibility-2026
+        - https://sellercentral.amazon.com/seller-forums/discussions/t/6a6f3b4a-97a8-4f04-b671-4f7a1ae6046b
+      checked: 2026-11-26
+      summary: >-
+        Amazon restricts seller-fulfilled (FBM) Toys & Games orders during the holidays. FBA orders are
+        generally not affected, so a new seller should plan to sell toys through FBA only in Q4.
+      fbm_requirements:
+        - "First sale on Amazon before September 1 of the current year (it does not have to be a toy)."
+        - "At least 25 seller-fulfilled orders shipped between about August 15 and October 14."
+        - "Pre-fulfillment cancel rate under 1.75%."
+        - "Late shipment rate under 4%."
+        - "Order defect rate under 1%."
+      fbm_restricted_window: "about early November to early January (exact 2026 dates not confirmed)"
+      fba_exempt: true
+      new_seller_impact: >-
+        As a new seller without order history before September 1, you cannot sell toys FBM during the
+        holiday window. Use FBA. Expect brand approvals to be slower from October to January.
+      inbound_deadlines:
+        - {label: "Black Friday / Cyber Monday, minimal shipment splits", date: 2026-10-21, source: "Amazon BFCM 2026 checklist (seller forums)"}
+        - {label: "Black Friday / Cyber Monday, Amazon-optimized splits", date: 2026-10-28, source: "Amazon BFCM 2026 checklist (seller forums)"}
+        - {label: "Christmas arrival (estimate; Amazon had not published it)", date: 2026-12-10, source: "estimate from prior years"}
+      returns_note: "Items bought Nov 1 - Dec 31, 2026 can be returned until Jan 31, 2027 (FBA and FBM). Expect January returns."
+
+  kitchen_home:
+    label: Kitchen & Home
+    amazon_category: Home and Kitchen
+    keepa_root_categories: [1055398, 284507]
+    keywords: [kitchen, utensil, spatula, storage, container, organizer, gadget, peeler, whisk, cookware, bakeware]
+    referral:
+      tiers: [{max_price: null, pct: 15.0}]
+      min_fee: 0.30
+    typical_size_tier: large_standard
+    returns_reserve_pct: 2.0
+    gating_difficulty: 1
+    gating_notes: "Open category. A few brands (OXO, KitchenAid, Pyrex, Rubbermaid) can be gated or run strict MAP."
+    needs_polybag: false
+    expiration_dated: false
+    seasonality: {seasonal: false, peak_months: [11, 12]}
+
+  health_beauty:
+    label: Health, Beauty & Personal Care
+    amazon_category: Beauty, Health, and Personal Care
+    keepa_root_categories: [3760911, 3760901]
+    keywords: [deodorant, shampoo, conditioner, soap, body wash, lotion, toothpaste, razor, antiperspirant, skincare]
+    referral:
+      # 8% when the total sales price is $10.00 or less, otherwise 15%.
+      tiers: [{max_price: 10.00, pct: 8.0}, {max_price: null, pct: 15.0}]
+      min_fee: 0.30
+    typical_size_tier: large_standard
+    returns_reserve_pct: 2.0
+    gating_difficulty: 3
+    gating_notes: >-
+      Category itself is mostly open, but P&G, Unilever, Henkel, Colgate-Palmolive, L'Oreal and Kenvue
+      brands are commonly gated. Topicals may need invoices. Liquids need a poly bag; aerosols are hazmat.
+    needs_polybag: true
+    expiration_dated: true
+    seasonality: {seasonal: false, peak_months: []}
+
+  household:
+    label: Household & Cleaning
+    amazon_category: Health and Household (referral rule of Beauty, Health, and Personal Care)
+    keepa_root_categories: []
+    keywords: [detergent, laundry, cleaner, dish soap, fabric softener, bleach, disinfecting, disinfectant, paper towel, trash bag, dishwasher, sponge, dryer sheet, stain remover, sweeper, sweeping, rinse aid, air freshener, toilet, mop]
+    referral:
+      # Amazon lists cleaning products under Health & Household, which uses the 8% / 15% rule.
+      tiers: [{max_price: 10.00, pct: 8.0}, {max_price: null, pct: 15.0}]
+      min_fee: 0.30
+    typical_size_tier: large_standard
+    returns_reserve_pct: 2.0
+    gating_difficulty: 3
+    gating_notes: >-
+      Tide, Gain, Downy, Dawn, Cascade (P&G), Persil, all, Snuggle (Henkel), Clorox and Lysol are often
+      gated. Heavy and bulky, so fulfillment fees eat margin. Liquids need a poly bag and leak-proof seal.
+    needs_polybag: true
+    expiration_dated: false
+    seasonality: {seasonal: false, peak_months: []}
+
+  grocery:
+    label: Grocery & Gourmet
+    amazon_category: Grocery and Gourmet
+    keepa_root_categories: [16310101]
+    keywords: [snack, coffee, tea, candy, chocolate, cereal, sauce, spice, protein bar, gum]
+    referral:
+      # 8% when the total sales price is $15.00 or less, otherwise 15%. No minimum listed.
+      tiers: [{max_price: 15.00, pct: 8.0}, {max_price: null, pct: 15.0}]
+      min_fee: 0.00
+    typical_size_tier: large_standard
+    returns_reserve_pct: 2.0
+    gating_difficulty: 4
+    gating_notes: >-
+      Often gated for new sellers (needs invoices from a distributor). Expiration-dated: Amazon requires
+      enough remaining shelf life at check-in and removes units close to expiry. Meltables are blocked from
+      FBA roughly April 15 to October 15.
+    needs_polybag: false
+    expiration_dated: true
+    expiration_prep_note: "Expiration date must be printed on the unit and the carton (MM-DD-YYYY). Budget extra prep time and a sell-through deadline."
+    seasonality: {seasonal: false, peak_months: [11, 12]}
+
+  pet:
+    label: Pet Supplies
+    amazon_category: Pet Supplies
+    keepa_root_categories: [2619533011]
+    keywords: [dog, cat, pet, treat, treats, leash, litter, chew, kibble, aquarium]
+    referral:
+      # 15%, except 22% for veterinary diets (not modelled; flag manually).
+      tiers: [{max_price: null, pct: 15.0}]
+      min_fee: 0.30
+    typical_size_tier: large_standard
+    returns_reserve_pct: 2.0
+    gating_difficulty: 3
+    gating_notes: >-
+      Supplies are open; food and treats are expiration-dated and some brands are gated. Many pet
+      distributors sell only to pet stores and restrict Amazon resale.
+    needs_polybag: false
+    expiration_dated: true
+    expiration_prep_note: "Food and treats need expiration labels and enough remaining shelf life at check-in."
+    seasonality: {seasonal: false, peak_months: []}
+
+  other:
+    label: Everything Else
+    amazon_category: Everything Else
+    keepa_root_categories: []
+    keywords: []
+    referral:
+      tiers: [{max_price: null, pct: 15.0}]
+      min_fee: 0.30
+    typical_size_tier: large_standard
+    returns_reserve_pct: 2.0
+    gating_difficulty: 2
+    gating_notes: "Fallback category when nothing else matches. Check the real category before buying."
+    needs_polybag: false
+    expiration_dated: false
+    seasonality: {seasonal: false, peak_months: []}

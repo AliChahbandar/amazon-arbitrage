@@ -1,0 +1,17 @@
+# Copy this file to config/mappings/<supplier_name>.yaml and fill in the column headers
+# exactly as they appear in the supplier's CSV or Excel file.
+supplier: Supplier Name
+sheet: null          # Excel sheet name or index; null = first sheet
+header_row: 0        # row number of the header line, counting from 0
+columns:
+  upc: UPC           # required (or asin)
+  asin: null
+  title: Description
+  brand: Brand
+  case_pack: Case Pack   # units per case
+  case_cost: Case Cost   # price of a full case (use this OR unit_cost)
+  unit_cost: null        # price of one unit
+  moq: MOQ
+  pack_qty: null         # retail units inside one supplier unit, if the supplier sells multi-packs
+moq_unit: cases          # is the MOQ column in cases or in units?
+notes: ""

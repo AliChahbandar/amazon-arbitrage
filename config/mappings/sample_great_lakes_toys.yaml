@@ -1,0 +1,15 @@
+supplier: Great Lakes Toy Distributors (SAMPLE)
+sheet: Price List
+header_row: 0
+columns:
+  upc: Item UPC
+  asin: null
+  title: Product Name
+  brand: Mfr
+  case_pack: Units/Case
+  case_cost: null
+  unit_cost: Unit Price
+  moq: Min Order Qty
+  pack_qty: null
+moq_unit: units
+notes: Sample Excel file for mock mode. Prices are per unit and the minimum is in units.
