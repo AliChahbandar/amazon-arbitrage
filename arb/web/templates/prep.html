@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Prep centers{% endblock %}
+{% block content %}
+<div class="pagehead"><div><h1>Prep centers</h1><p>{{ cfg.prep_meta.note }} Costs below are per unit at our assumed volume, including any monthly minimum or fee we would not otherwise cover.</p></div></div>
+
+<div class="grid-3" style="margin-bottom:16px">
+  <div class="panel"><div class="muted small">Default prep center</div><div class="figure" style="margin:4px 0">{{ default.center_name if default else 'none' }}</div><div class="small">{{ default.total|money }} per unit{% if default %}, {{ default.state }}{% endif %}</div></div>
+  <div class="panel"><div class="muted small">Cheapest we can use today</div><div class="figure" style="margin:4px 0">{{ cheapest.center_name if cheapest else 'none' }}</div><div class="small">{% if cheapest %}{{ cheapest.total|money }} per unit{% if default and cheapest.center_key != default.center_key %}, saves <strong class="pos">{{ (default.total - cheapest.total)|money }}</strong> a unit{% endif %}{% endif %}</div></div>
+  <div class="panel"><div class="muted small">Extra profit a month by using the best center for each deal</div><div class="figure pos" style="margin:4px 0">{{ gain_total|money(0) }}</div><div class="small">across the passing deals, at our share of sales</div></div>
+</div>
+
+<form class="panel row" method="post" action="/prep-centers/assumptions" style="margin-bottom:16px">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <div class="field" style="margin:0"><label for="units">Units we expect to send a month</label><input id="units" name="assumed_monthly_units" type="number" min="1" value="{{ cfg.costs.prep.assumed_monthly_units }}" style="width:120px"></div>
+  <div class="field" style="margin:0"><label for="ctype">Type of inventory</label><select id="ctype" name="customer_type"><option value="wholesale" {{ 'selected' if cfg.costs.prep.customer_type == 'wholesale' }}>Wholesale (case packs of one item)</option><option value="online_arbitrage" {{ 'selected' if cfg.costs.prep.customer_type == 'online_arbitrage' }}>Online arbitrage (mixed retail orders)</option></select></div>
+  <button class="btn">Recalculate</button>
+  <span class="small muted" style="flex:1 1 260px">Volume changes the answer: centers with a monthly minimum only pay off once we send enough units.</span>
+</form>
+
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Prep center</th><th class="r">Per unit at our volume</th><th class="r">With poly bag</th><th>How the rate is built</th><th>Minimums and fees</th><th>Storage</th><th>Sales tax</th><th></th></tr></thead>
+  <tbody>
+  {% for r in rows %}{% set c = cfg.prep_centers[r.center_key] %}
+    <tr>
+      <td><strong>{% if c.website %}<a href="{{ c.website }}" target="_blank" rel="noopener noreferrer">{{ c.name }}</a>{% else %}{{ c.name }}{% endif %}</strong>
+        <div class="deal-meta">{{ c.city or '' }}{{ ', ' if c.city }}{{ c.state }}</div>
+        <div class="chips">
+          {% if r.center_key == cfg.costs.default_prep_center %}<span class="chip chip-ok">default</span>{% endif %}
+          {% if c.source_type != 'own_site' %}<span class="chip chip-warn" title="Rates relayed by a directory, not read from the company's own page">directory rates</span>{% endif %}
+          {% if not r.eligible and r.priced %}<span class="chip chip-warn">not available to us yet</span>{% endif %}
+        </div></td>
+      <td class="r">{% if r.priced %}<span class="figure">{{ r.total|money }}</span>{% else %}<span class="muted">quote only</span>{% endif %}</td>
+      <td class="r num">{% if r.priced %}{{ with_bag[r.center_key].total|money }}{% endif %}</td>
+      <td class="small">{% if r.priced %}{{ r.base_fee|money }} base{% if r.minimum_allocation %} + {{ r.minimum_allocation|money }} minimum shortfall{% endif %}{% if r.monthly_fee_allocation %} + {{ r.monthly_fee_allocation|money }} monthly fee{% endif %}{% if r.setup_allocation %} + {{ r.setup_allocation|money }} setup{% endif %}{% endif %}
+        {% if c.includes %}<div class="muted">Includes {{ c.includes|join(', ') }}.</div>{% endif %}
+        {% for n in r.notes %}<div class="neg">{{ n }}</div>{% endfor %}</td>
+      <td class="small">{% if c.monthly_minimum_usd %}{{ c.monthly_minimum_usd|money(0) }} a month minimum. {% endif %}{% if c.monthly_minimum_units %}{{ c.monthly_minimum_units|num }} units a month minimum. {% endif %}{% if c.monthly_fee %}{{ c.monthly_fee|money(0) }} monthly fee. {% endif %}{% if c.setup_fee %}{{ c.setup_fee|money(0) }} one-time setup. {% endif %}{% if not (c.monthly_minimum_usd or c.monthly_minimum_units or c.monthly_fee or c.setup_fee) %}None published.{% endif %}
+        <div class="muted">{{ c.notes }}</div></td>
+      <td class="small">{{ c.storage or 'Not published' }}</td>
+      <td class="small">{% if c.sales_tax_free_state %}<span class="chip chip-ok">no sales tax state</span>{% else %}{{ c.state_sales_tax_pct|num(1) }}% state rate{% endif %}</td>
+      <td>{% if r.priced and r.center_key != cfg.costs.default_prep_center %}
+        <form method="post" action="/prep-centers/default"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="center" value="{{ r.center_key }}"><button class="btn btn-small">Make default</button></form>{% endif %}
+        <div class="deal-meta"><a href="{{ c.pricing_url }}" target="_blank" rel="noopener noreferrer">Source</a>, checked {{ c.checked|nicedate }}</div></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<h2>Sales tax and why the state matters</h2>
+<div class="panel">
+  <p>{% if cfg.costs.sales_tax.has_resale_certificate %}We are marked as holding a resale certificate, so no sales tax is added to purchases.{% else %}We do not hold a resale certificate yet. Until we do, suppliers charge sales tax on goods shipped to a prep center in a taxed state, and that tax is added to the unit cost of every deal. A prep center in Delaware, Montana, New Hampshire or Oregon avoids it.{% endif %} Change this under <a href="/settings#costs">Settings</a> once the certificate arrives. {{ cfg.prep_meta.state_sales_tax_note }}</p>
+</div>
+
+{% if cfg.prep_quote_only %}
+<h2>Quote only</h2>
+<div class="tablewrap"><table><thead><tr><th>Prep center</th><th>Where</th><th>Notes</th></tr></thead><tbody>
+{% for q in cfg.prep_quote_only %}<tr><td><a href="{{ q.website }}" target="_blank" rel="noopener noreferrer">{{ q.name }}</a></td><td>{{ q.city or '' }}{{ ', ' if q.city }}{{ q.state }}</td><td class="small">{{ q.notes }}</td></tr>{% endfor %}
+</tbody></table></div>
+{% endif %}
+{% endblock %}

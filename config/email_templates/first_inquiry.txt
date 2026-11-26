@@ -1,0 +1,20 @@
+Subject: New wholesale account inquiry from {{ business_name }}
+
+{{ greeting }}
+
+My name is {{ contact_name }} and I am {{ contact_title_phrase }} {{ business_name }}, a US-based online retailer. We sell brand-name consumer products, mainly through Amazon's FBA program, and we are looking for a reliable distributor for {{ categories_text }}.
+
+I would like to open a wholesale account with {{ supplier_name }}. Could you please send me:
+
+  1. Your new account application and a list of the documents you need
+  2. Your current price list or catalog (a CSV or Excel file is ideal)
+  3. Your minimum order quantity or opening order amount, and your payment terms
+  4. Whether your terms allow resale on Amazon, and any MAP policy we should follow
+
+{{ credentials_paragraph }}
+
+We keep to MAP pricing, order on a regular schedule, and pay promptly. I am glad to complete any forms or have a call if that is easier.
+
+Thank you for your time.
+
+{{ signature }}

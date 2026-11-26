@@ -1,0 +1,18 @@
+{% if query and not brands %}<p class="muted">No gated brand matches "{{ query }}". It may simply be open; check the listing in Seller Central.</p>{% endif %}
+{% for b in brands %}
+<div class="panel" style="margin-top:10px">
+  <h3>{{ b.brand }} <span class="dots" title="Difficulty {{ b.difficulty }} of 5">{% for i in range(5) %}<span class="{{ '' if i < b.difficulty else 'off' }}">●</span>{% endfor %}</span></h3>
+  <p class="small muted">Owner: {{ b.owner }}. Also covers {{ b.aliases|join(', ') }}.</p>
+  <p>{{ b.route }}</p>
+  {% if b.distributors %}
+  <table class="breakdown"><thead><tr><th>Distributor to contact</th><th>How sure</th><th>Status with us</th></tr></thead><tbody>
+  {% for d in b.distributors %}{% set s = by_name.get(d.name) %}
+    <tr><th scope="row">{% if s %}<a href="/suppliers/{{ s.id }}">{{ d.name }}</a>{% else %}{{ d.name }}{% endif %}{% if d.note %}<div class="deal-meta">{{ d.note }}</div>{% endif %}</th>
+      <td>{% if d.confidence == 'site' %}<span class="chip chip-ok">named on their site</span>{% else %}<span class="chip chip-warn">usual route, confirm</span>{% endif %}</td>
+      <td>{{ s.status_label if s else '' }}</td></tr>
+  {% endfor %}
+  </tbody></table>
+  {% else %}<p class="muted">No distributor route for a seller like us.</p>{% endif %}
+</div>
+{% endfor %}
+{% if brands and brand_meta.ungating_note %}<p class="small muted" style="margin-top:10px">{{ brand_meta.ungating_note }}</p>{% endif %}

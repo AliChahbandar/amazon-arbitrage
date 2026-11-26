@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Categories{% endblock %}
+{% block content %}
+<div class="pagehead"><div><h1>Categories</h1><p>Where the money is, across every deal found. Ranked by net margin and ROI first, then how fast stock sells and how hard the category is to get into.</p></div></div>
+<div class="tablewrap">
+<table>
+  <thead><tr>
+    <th>Rank</th><th>Category</th><th class="r">Passing deals</th><th class="r">Avg net profit / unit</th><th class="r">Avg net margin</th><th class="r">Avg ROI</th>
+    <th class="r">Avg if it goes badly</th><th class="r">Weeks to sell</th><th>Gating difficulty</th><th>Monthly profit potential</th>
+  </tr></thead>
+  <tbody>
+  {% for r in rows %}
+    <tr>
+      <td><span class="rank">{{ r.rank }}</span></td>
+      <td><strong>{{ r.label }}</strong>{% if r.seasonal %} <span class="chip chip-warn">seasonal</span>{% endif %}
+        <div class="deal-meta">{{ r.deals_found }} found: {{ r.deals_fail }} fail on the numbers, {{ r.deals_skip }} skipped</div>
+        <div class="deal-meta"><a href="/?status=pass&amp;category={{ r.key }}">See the deals</a></div></td>
+      <td class="r num">{{ r.deals_pass }} <span class="muted">of {{ r.deals_found }}</span></td>
+      {% if r.deals_pass %}
+      <td class="r"><span class="figure pos">{{ r.avg_net_profit|money }}</span></td>
+      <td class="r num">{{ r.avg_margin_pct|pct(1) }}</td>
+      <td class="r num">{{ r.avg_roi_pct|pct }}</td>
+      <td class="r num {{ 'neg' if r.avg_pess_profit < 0 else '' }}">{{ r.avg_pess_profit|money }}</td>
+      <td class="r num">{{ r.avg_weeks_to_sell|num(1) }}</td>
+      {% else %}
+      <td class="r muted" colspan="5">No passing deals. Across all {{ r.deals_found }} found: {{ r.all_avg_margin_pct|pct }} margin, {{ r.all_avg_roi_pct|pct }} ROI.</td>
+      {% endif %}
+      <td><span class="dots" title="{{ r.gating_difficulty }} of 5">{% for i in range(5) %}<span class="{{ '' if i < r.gating_difficulty else 'off' }}">●</span>{% endfor %}</span></td>
+      <td style="min-width:150px"><div class="meter"><i style="width:{{ (r.monthly_profit_potential / max_potential * 100)|round(1) }}%"></i></div><div class="deal-meta num">{{ r.monthly_profit_potential|money(0) }} a month</div></td>
+    </tr>
+  {% else %}
+    <tr><td colspan="10"><div class="empty"><strong>No deals yet.</strong>Run the deal finder from the <a href="/">Deals</a> page.</div></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="small muted" style="margin-top:8px">Averages cover passing deals only, so a category of traps cannot look good. Monthly profit potential is net profit times our estimated share of sales, summed over the passing deals.</p>
+
+<h2>What to know about each category</h2>
+<div class="grid-2">
+{% for key, cat in cfg.categories.items() if key != 'other' %}
+  <div class="panel">
+    <h3>{{ cat.label }}</h3>
+    <dl class="kv">
+      <dt>Referral fee</dt><dd>{% for t in cat.referral.tiers %}{{ t.pct|num(0) }}%{% if t.max_price %} up to {{ t.max_price|money }}{% elif not loop.first %} above that{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% if cat.referral.min_fee %} (minimum {{ cat.referral.min_fee|money }}){% endif %}</dd>
+      <dt>Returns reserve</dt><dd>{{ cat.returns_reserve_pct|num(0) }}% of sale price</dd>
+      <dt>Typical size</dt><dd>{{ cat.typical_size_tier|replace('_', ' ') }}</dd>
+      <dt>Prep</dt><dd>{{ 'Poly bag needed for liquids. ' if cat.needs_polybag }}{{ 'Expiration dated. ' if cat.expiration_dated }}{{ 'Standard labeling.' if not cat.needs_polybag and not cat.expiration_dated }}</dd>
+    </dl>
+    <p class="small" style="margin-top:8px">{{ cat.gating_notes }}</p>
+    {% if cat.expiration_prep_note %}<p class="small muted">{{ cat.expiration_prep_note }}</p>{% endif %}
+  </div>
+{% endfor %}
+</div>
+
+{% set toy = cfg.categories.toys.holiday_rules %}
+{% if toy %}
+<h2>Toys and games: {{ toy.year }} holiday selling rules</h2>
+<div class="panel">
+  {% if not toy.verified_against_amazon %}<div class="notice notice-warn">These thresholds are the long-standing ones from 2024 and 2025 guides. Amazon's own {{ toy.year }} page could not be read, so check Seller Central (search "Holiday selling requirements in Toys and Games") before relying on them.</div>{% endif %}
+  <p>{{ toy.summary }}</p>
+  <p><strong>What it means for us.</strong> {{ toy.new_seller_impact }}</p>
+  <div class="grid-2">
+    <div><h3>To sell toys FBM during the holidays, a seller needs</h3><ul class="steps">{% for r in toy.fbm_requirements %}<li>{{ r }}</li>{% endfor %}</ul><p class="small muted">Window: {{ toy.fbm_restricted_window }}.</p></div>
+    <div><h3>Inbound deadlines</h3><table class="breakdown"><tbody>{% for d in toy.inbound_deadlines %}<tr><th scope="row">{{ d.label }}</th><td class="r num {{ 'neg' if d.date < today else '' }}">{{ d.date|nicedate }}{% if d.date < today %} (passed){% endif %}</td></tr>{% endfor %}</tbody></table><p class="small muted" style="margin-top:8px">{{ toy.returns_note }}</p></div>
+  </div>
+  <p class="small muted">Checked {{ toy.checked|nicedate }}. Source: <a href="{{ toy.source_url }}" rel="noopener noreferrer" target="_blank">{{ toy.source_url }}</a></p>
+</div>
+{% endif %}
+{% endblock %}

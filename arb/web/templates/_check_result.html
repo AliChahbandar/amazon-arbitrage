@@ -1,0 +1,11 @@
+{% import "_macros.html" as ui %}
+{% if error %}<div class="notice notice-bad" role="alert">{{ error }}</div>{% endif %}
+{% if result %}
+<div class="panel">
+  <div class="pagehead" style="margin-bottom:12px">
+    <div><h2 style="margin:0">{{ result.title }}</h2><p>{{ result.brand }}, {{ cfg.categories.get(result.category_key, {}).get('label', result.category_key) }}</p></div>
+    <div style="text-align:right"><div class="figure-xl {{ 'neg' if result.net_profit < 0 else 'pos' }}">{{ result.net_profit|money }}</div><div class="muted small">net profit per unit, {{ result.margin_pct|pct(1) }} margin, {{ result.roi_pct|pct }} ROI</div></div>
+  </div>
+  {{ ui.detail(result, cfg, weeks_per_month) }}
+</div>
+{% endif %}

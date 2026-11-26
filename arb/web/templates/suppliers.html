@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Suppliers and outreach{% endblock %}
+{% block content %}
+<div class="pagehead">
+  <div><h1>Suppliers and outreach</h1><p>{{ total }} wholesalers, distributors and bulk sources. Emails are drafted here and leave only when one of us clicks Send.</p></div>
+  <div class="small muted">Emails sent: {{ sent.last_hour }} of {{ sent.max_hour }} this hour, {{ sent.last_day }} of {{ sent.max_day }} today</div>
+</div>
+
+<div class="notice">Most wholesalers ask for a registered business name, an EIN and a state resale certificate before they open an account. See <a href="/getting-started">Getting started</a> for what we can get now as sole proprietors.</div>
+
+{% if follow_ups %}
+<div class="notice notice-warn"><strong>Follow-ups due.</strong> {% for s in follow_ups %}<a href="/suppliers/{{ s.id }}">{{ s.name }}</a> ({{ s.status_label|lower }}, due {{ s.follow_up_date|nicedate }}){% if not loop.last %}; {% endif %}{% endfor %}</div>
+{% endif %}
+
+<nav class="tabs" aria-label="Outreach status">
+  <a href="/suppliers" aria-current="{{ 'true' if not state.status else 'false' }}">All<span class="n">{{ total }}</span></a>
+  {% for key in statuses %}<a href="/suppliers?status={{ key }}" aria-current="{{ 'true' if state.status == key else 'false' }}">{{ STATUS_LABELS[key] }}<span class="n">{{ counts[key] }}</span></a>{% endfor %}
+</nav>
+
+<form class="filters" method="get" action="/suppliers" data-autosubmit>
+  <input type="hidden" name="status" value="{{ state.status }}">
+  <div><label for="s-cat">Category</label><select id="s-cat" name="category"><option value="">All categories</option>{% for key, cat in cfg.categories.items() if key != 'other' %}<option value="{{ key }}" {{ 'selected' if state.category == key }}>{{ cat.label }}</option>{% endfor %}</select></div>
+  <div><label for="s-sole">Business type</label><select id="s-sole" name="sole"><option value="">Any</option><option value="1" {{ 'selected' if state.sole == '1' }}>Works with sole proprietors</option></select></div>
+  <div><label for="s-q">Search</label><input id="s-q" type="search" name="q" value="{{ state.q }}" placeholder="Name, brand, city"></div>
+  <button class="btn">Apply</button>
+</form>
+
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Supplier</th><th>Categories</th><th>Sells to Amazon resellers</th><th>Sole proprietors</th><th>Minimum order</th><th>Status</th><th>Follow up</th></tr></thead>
+  <tbody>
+  {% for s in suppliers %}
+    <tr>
+      <td><a href="/suppliers/{{ s.id }}"><strong>{{ s.name }}</strong></a>
+        <div class="deal-meta">{{ s.kind|capitalize }}{% if s.location %}, {{ s.location }}{% endif %}</div>
+        <div class="chips">{% if s.is_sample %}<span class="chip chip-warn">sample</span>{% endif %}{% if s.do_not_contact %}<span class="chip chip-danger">do not contact</span>{% endif %}{% if s.verified.startswith('unverified') %}<span class="chip" title="{{ s.verified }}">not verified</span>{% endif %}</div></td>
+      <td class="small">{% for c in s.category_list %}{{ cfg.categories.get(c, {}).get('label', c) }}{% if not loop.last %}, {% endif %}{% endfor %}</td>
+      <td>{% set pol = {'yes': ('chip-ok', 'Yes'), 'no': ('chip-danger', 'No'), 'restricted': ('chip-warn', 'Depends on brand'), 'unknown': ('', 'Ask them')}[s.amazon_policy] %}<span class="chip {{ pol[0] }}">{{ pol[1] }}</span></td>
+      <td>{% set sp = {'yes': ('chip-ok', 'Yes'), 'likely': ('chip-ok', 'With EIN and resale cert'), 'no': ('chip-danger', 'No, needs a store'), 'unknown': ('', 'Ask them')}[s.sole_prop_ok] %}<span class="chip {{ sp[0] }}">{{ sp[1] }}</span></td>
+      <td class="small">{{ s.moq_note or 'Not published' }}</td>
+      <td><span class="chip {{ 'chip-ok' if s.status == 'approved' else ('chip-danger' if s.status == 'rejected' else ('chip-warn' if s.status != 'not_contacted' else '')) }}">{{ s.status_label }}</span>{% if s.last_contacted_by %}<div class="deal-meta">last by {{ s.last_contacted_by }}</div>{% endif %}</td>
+      <td class="small {{ 'neg' if s.follow_up_date and s.follow_up_date <= today else '' }}">{{ s.follow_up_date|nicedate }}</td>
+    </tr>
+  {% else %}
+    <tr><td colspan="7"><div class="empty"><strong>No suppliers match.</strong>Clear a filter or add one below.</div></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<div class="grid-2" style="margin-top:22px">
+  <div class="panel">
+    <h3>Find a distributor for a gated brand</h3>
+    <p class="small muted">Amazon wants invoices from the brand or an authorized distributor before it lets a new seller list a gated brand.</p>
+    <form class="row" method="get" action="/suppliers" hx-get="/brands" hx-target="#brand-results">
+      <div class="field" style="margin:0"><label for="brand">Brand</label><input id="brand" name="brand" type="search" list="brand-list" value="{{ state.brand }}" placeholder="Tide, Dove, Hasbro"></div>
+      <datalist id="brand-list">{% for b in all_brands %}<option value="{{ b }}">{% endfor %}</datalist>
+      <button class="btn">Look up</button>
+    </form>
+    <div id="brand-results">{% set query = state.brand %}{% include "_brands.html" %}</div>
+  </div>
+  <div class="panel">
+    <h3>Add a supplier</h3>
+    <form method="post" action="/suppliers">
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <div class="row">
+        <div class="field"><label for="n-name">Company</label><input id="n-name" name="name" type="text" required></div>
+        <div class="field"><label for="n-web">Website</label><input id="n-web" name="website" type="text" placeholder="https://"></div>
+        <div class="field"><label for="n-email">Public contact email</label><input id="n-email" name="email" type="email"></div>
+      </div>
+      <div class="field"><span class="small muted">Categories</span><div class="row" style="gap:6px 16px">{% for key, cat in cfg.categories.items() if key != 'other' %}<label class="check"><input type="checkbox" name="categories" value="{{ key }}"> {{ cat.label }}</label>{% endfor %}</div></div>
+      <div class="field"><label for="n-notes">Notes</label><textarea id="n-notes" name="notes" rows="2"></textarea></div>
+      <button class="btn">Add supplier</button>
+      <p class="small muted" style="margin-top:8px">Use public business contact details only: a company inbox or contact page, not a personal address.</p>
+    </form>
+  </div>
+</div>
+{% endblock %}

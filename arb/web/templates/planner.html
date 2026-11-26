@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Order planner{% endblock %}
+{% block content %}
+<div class="pagehead"><div><h1>Order planner</h1><p>Type an amount and see the best way to spend it. Nothing is capped and nothing is split on purpose: if one deal is the best use of the money, that is the plan.</p></div></div>
+<form class="panel row" method="get" action="/planner">
+  <div class="field" style="margin:0"><label for="amount">Amount to spend ($)</label><input id="amount" name="amount" type="text" inputmode="decimal" value="{{ amount }}" size="10" placeholder="3000" autofocus></div>
+  <div class="field" style="margin:0"><label for="include">Choose from</label><select id="include" name="include"><option value="pass" {{ 'selected' if include == 'pass' }}>All passing deals</option><option value="approved" {{ 'selected' if include == 'approved' }}>Only deals we approved</option></select></div>
+  <button class="btn btn-primary">Plan this order</button>
+  <span class="small muted">Quick amounts: {% for preset in [1000, 3000, 5000, 10000] %}<a href="/planner?amount={{ preset }}&amp;include={{ include }}">{{ preset|money(0) }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</span>
+</form>
+{% if error %}<div class="notice notice-bad" style="margin-top:14px" role="alert">{{ error }}</div>{% endif %}
+
+{% if plan %}
+<dl class="ledger" style="margin-top:16px">
+  <div><dt>Total spend, freight and prep included</dt><dd class="figure-xl">{{ plan.total_spend|money(0) }}</dd><div class="sub">{{ plan.unspent|money(0) }} of {{ plan.budget|money(0) }} left over</div></div>
+  <div><dt>Expected profit</dt><dd class="figure-xl pos">{{ plan.expected_profit|money(0) }}</dd><div class="sub">{{ plan.roi_pct|pct }} ROI, {{ plan.margin_pct|pct(1) }} net margin</div></div>
+  <div><dt>If it goes badly</dt><dd class="figure-xl {{ 'neg' if plan.pessimistic_profit < 0 else '' }}">{{ plan.pessimistic_profit|money(0) }}</dd><div class="sub">low prices and half the sales speed</div></div>
+  <div><dt>Time to sell it all</dt><dd class="figure-xl">{{ plan.weeks_to_sell_all|num(1) }} <span style="font-size:18px">weeks</span></dd><div class="sub">average {{ plan.avg_weeks_to_sell|num(1) }} weeks, weighted by spend</div></div>
+</dl>
+{% for n in plan.notes %}<div class="notice notice-warn">{{ n }}</div>{% endfor %}
+
+{% if plan.lines %}
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Buy</th><th class="r">Units</th><th class="r">Spend</th><th>Share of the money</th><th class="r">Profit / unit</th><th class="r">Expected profit</th><th class="r">If it goes badly</th><th class="r">ROI</th><th class="r">Weeks to sell</th></tr></thead>
+  <tbody>
+  {% for l in plan.lines %}
+    <tr>
+      <td><div class="deal-title">{{ l.title }}</div><div class="deal-meta">{{ cfg.categories.get(l.category_key, {}).get('label', l.category_key) }}, from {{ l.supplier_name }}</div>{% if l.weeks_of_stock_flag %}<div class="chips"><span class="chip chip-warn">{{ l.weeks_of_stock_flag }}</span></div>{% endif %}</td>
+      <td class="r num">{{ l.units|num }}<div class="deal-meta">{{ l.cases|num(0) }} cases</div></td>
+      <td class="r"><span class="figure">{{ l.spend|money(0) }}</span></td>
+      <td style="min-width:130px"><div class="meter"><i style="width:{{ l.share_of_spend_pct }}%"></i></div><div class="deal-meta num">{{ l.share_of_spend_pct|pct }}</div></td>
+      <td class="r num">{{ l.profit_per_unit|money }}</td>
+      <td class="r num pos">{{ l.expected_profit|money(0) }}</td>
+      <td class="r num {{ 'neg' if l.pessimistic_profit < 0 else '' }}">{{ l.pessimistic_profit|money(0) }}</td>
+      <td class="r num">{{ l.roi_pct|pct }}</td>
+      <td class="r num">{{ l.weeks_to_sell|num(1) }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if plan.best_single and plan.lines|length > 1 %}
+<p class="small muted" style="margin-top:10px">For comparison, putting it all into the single best deal ({{ plan.best_single.title[:70] }}) would spend {{ plan.best_single.spend|money(0) }} and make {{ plan.best_single.expected_profit|money(0) }}, against {{ plan.expected_profit|money(0) }} for this plan.</p>
+{% endif %}
+<p class="small muted">Spend is landed cost: product, sales tax if any, freight to the prep center, prep fees, shipping to Amazon and the inbound placement fee. Amazon's selling fees come out of the sale and are already inside the profit figures. This is a plan only; nothing is ordered.</p>
+{% endif %}
+{% elif not error %}
+<div class="panel empty" style="margin-top:16px"><strong>Enter an amount to see a plan.</strong>The planner buys in whole supplier cases and respects each supplier's minimum order.</div>
+{% endif %}
+{% endblock %}

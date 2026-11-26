@@ -1,0 +1,440 @@
+# Seed database of legitimate US wholesalers, distributors and bulk sources. Loaded into the dashboard on
+# first run (existing records are never overwritten, so CRM notes are safe).
+#
+# Only public business contact details are stored: company pages, general inboxes and main phone lines that
+# the company publishes on its own website. Each entry says what was read on its own site and when.
+# "unverified" means the site blocked or failed an automated read; check it by hand before relying on it.
+#
+# amazon_policy: yes (site says it serves Amazon sellers) | no | restricted | unknown (ask them)
+# sole_prop_ok:  yes (open sign-up) | likely (asks for a tax ID and resale certificate, which a sole
+#                proprietor can get) | no (needs a physical store) | unknown
+
+meta:
+  checked: 2026-11-26
+
+suppliers:
+  # ------------------------------------------------------------------ toys and games
+  - name: EE Distribution (Entertainment Earth)
+    kind: distributor
+    categories: [toys]
+    website: https://www.eedistribution.com/
+    account_url: https://www.eedistribution.com/
+    contact_url: https://www.eedistribution.com/
+    phone: 1-818-255-0095
+    location: Simi Valley, CA
+    moq: "$250 minimum first order; no minimum on later orders (per their site)"
+    requirements: "Wholesale registration on the homepage. Requirements not stated; expect a resale certificate."
+    amazon_policy: yes
+    sole_prop_ok: likely
+    brands: [Hasbro, Funko, Mattel]
+    notes: "Wholesale distributor of action figures, toys and gifts. Site says it ships to Amazon FBA and Walmart WFS warehouses. Best first call for toy brand invoices."
+    verified: "Own site read 2026-11-26"
+
+  - name: Continuum Games
+    kind: distributor
+    categories: [toys]
+    website: https://www.continuumgames.com/
+    account_url: https://www.continuumgames.com/pages/wholesale-ordering-for-retailers
+    contact_url: https://www.continuumgames.com/pages/contact
+    phone: 317-869-4000
+    location: Indianapolis, IN
+    moq: "No minimums and no case-pack requirements; free freight over $450 of Freight Saver items"
+    requirements: "Not stated. Orders go through a MarketTime wholesale portal."
+    amazon_policy: unknown
+    sole_prop_ok: unknown
+    notes: "Games, gifts and gadgets from 150+ makers, sold to specialty retailers. Says it does not sell to big-box stores. Ask about marketplace selling before ordering."
+    verified: "Own site read 2026-11-26"
+
+  - name: Southern Hobby Distribution
+    kind: distributor
+    categories: [toys]
+    website: https://www.southernhobby.com/
+    account_url: https://www.southernhobby.com/new_account.php
+    contact_url: https://www.southernhobby.com/contact_us.php
+    phone: 1-800-473-2804
+    location: Nashville, TN (also MO, NY, NV)
+    requirements: "Reseller permit, tax ID or EIN, business license and sales tax certificate. Brick-and-mortar stores only: asks for one outside and four inside photos of the store."
+    amazon_policy: no
+    sole_prop_ok: no
+    brands: [Pokemon]
+    notes: "Trading cards, sports cards, board games and figures. States it only accepts applications from brick-and-mortar retail locations, so not an option for us today. Listed so we do not waste time."
+    verified: "Own site read 2026-11-26"
+
+  - name: Rhode Island Novelty
+    kind: distributor
+    categories: [toys]
+    website: https://www.rinovelty.com/
+    account_url: https://www.rinovelty.com/register
+    phone: 1-800-528-5599
+    requirements: "Online wholesale account. If you have a tax certificate the name must match the account."
+    moq: "A program minimum applies at checkout (amount not published)"
+    amazon_policy: unknown
+    sole_prop_ok: unknown
+    notes: "Novelty toys, plush, candy and party goods. Low price points; check fees carefully because cheap items rarely survive FBA costs."
+    verified: "Own site read 2026-11-26"
+
+  - name: Toysmith
+    kind: brand
+    categories: [toys]
+    website: https://www.toysmith.com/
+    account_url: https://www.toysmith.com/pages/wholesale-landing
+    contact_url: https://www.toysmith.com/pages/contact
+    email: hello@toysmith.com
+    phone: 800-356-0474
+    location: Pacific, WA
+    requirements: "Wholesale application; all new accounts need approval."
+    amazon_policy: unknown
+    sole_prop_ok: unknown
+    brands: [Toysmith, Mattel, Moose Toys]
+    notes: "Toy company with its own line plus third-party brands. Runs its own Amazon storefront, so ask what it allows resellers to list. Also orderable through Faire."
+    verified: "Own site read 2026-11-26"
+
+  - name: ACD Distribution
+    kind: distributor
+    categories: [toys]
+    website: https://www.acdd.com/
+    amazon_policy: unknown
+    sole_prop_ok: unknown
+    notes: "Toy and game distributor (hobby games). Hobby distributors usually want a physical store. Page content could not be read automatically."
+    verified: "unverified: only the page title loaded on 2026-11-26"
+
+  - name: Alliance Game Distributors
+    kind: distributor
+    categories: [toys]
+    website: https://www.alliance-games.com/
+    amazon_policy: unknown
+    sole_prop_ok: unknown
+    notes: "Hobby game distributor. Hobby distributors usually want a physical store."
+    verified: "unverified: site did not respond on 2026-11-26"
+
+  - name: GTS Distribution
+    kind: distributor
+    categories: [toys]
+    website: https://www.gtsdistribution.com/
+    amazon_policy: unknown
+    sole_prop_ok: unknown
+    brands: [Pokemon]
+    notes: "Trading card and game distributor. Hobby distributors usually want a physical store."
+    verified: "unverified: site blocks automated readers (checked 2026-11-26)"
+
+  # ------------------------------------------------------- kitchen, home, general merchandise
+  - name: Norpro
+    kind: brand
+    categories: [kitchen_home]
+    website: https://www.norpro.com/
+    account_url: https://www.norpro.com/wholesale-application/
+    contact_url: https://www.norpro.com/contact-us/
+    location: Everett, WA
+    requirements: "Wholesale application asks for type of business and a tax ID number."
+    amazon_policy: unknown
+    sole_prop_ok: likely
+    brands: [Norpro]
+    notes: "Kitchen gadgets, utensils and bakeware, sold business-to-business. Brand owner, so invoices are first-hand."
+    verified: "Own site read 2026-11-26"
+
+  - name: Fox Run Brands
+    kind: brand
+    categories: [kitchen_home]
+    website: https://www.foxrunbrands.com/
+    account_url: http://foxrunwholesale.com
+    amazon_policy: unknown
+    sole_prop_ok: unknown
+    brands: [Fox Run, Anchor, Bakelicious, Kitchen Art, Tops]
+    notes: "Owner of several kitchen brands. Wholesale customers are sent to a separate wholesale site."
+    verified: "Own site read 2026-11-26 (wholesale site not read)"
+
+  - name: Harold Import Co. (HIC)
+    kind: distributor
+    categories: [kitchen_home]
+    website: https://www.haroldimport.com/
+    amazon_policy: unknown
+    sole_prop_ok: unknown
+    notes: "Kitchenware importer and distributor. The address redirects to hickitchen.com."
+    verified: "unverified: redirect not followed on 2026-11-26"
+
+  - name: Kole Imports
+    kind: distributor
+    categories: [kitchen_home, household, toys]
+    website: https://www.koleimports.com/
+    amazon_policy: unknown
+    sole_prop_ok: unknown
+    notes: "General merchandise and closeouts. Third-party guides say it works with FBA sellers; confirm directly. Mostly unbranded goods, so little help for brand ungating."
+    verified: "Own site partly read 2026-11-26 (navigation only)"
+
+  - name: Regent Products Corp.
+    kind: distributor
+    categories: [kitchen_home, household]
+    website: https://www.regentproducts.com/
+    location: Chicago area, IL
+    amazon_policy: unknown
+    sole_prop_ok: unknown
+    notes: "General merchandise and closeouts since 1985. Their site carries a fraud alert about impostors contacting customers: only use contact details from the official site."
+    verified: "Own site read 2026-11-26"
+
+  - name: Four Seasons General Merchandise
+    kind: distributor
+    categories: [kitchen_home, household]
+    website: https://www.4sgm.com/
+    amazon_policy: unknown
+    sole_prop_ok: unknown
+    notes: "General merchandise wholesaler."
+    verified: "unverified: site blocks automated readers (checked 2026-11-26)"
+
+  - name: DollarDays
+    kind: retailer
+    categories: [kitchen_home, household, health_beauty, toys]
+    website: https://www.dollardays.com/
+    account_url: https://www.dollardays.com/registration.aspx
+    contact_url: https://www.dollardays.com/aboutus/contact-us.aspx
+    email: sales@dollardays.com
+    phone: (877) 837-9569
+    location: Scottsdale, AZ
+    requirements: "Open account sign-up; no reseller application stated."
+    amazon_policy: unknown
+    sole_prop_ok: yes
+    notes: "Online bulk supplier aimed at nonprofits and businesses. Easy to buy from today, but invoices from open-to-anyone sites are often not accepted by Amazon for ungating."
+    verified: "Own site read 2026-11-26"
+
+  - name: Faire
+    kind: marketplace
+    categories: [kitchen_home, toys, health_beauty, pet, grocery]
+    website: https://www.faire.com/
+    account_url: https://www.faire.com/
+    amazon_policy: restricted
+    sole_prop_ok: unknown
+    notes: "Wholesale marketplace with 100,000+ brands, many with low or no minimums. Many brands on Faire forbid Amazon resale (there is even a 'Not on Amazon' filter), so check each brand's terms."
+    verified: "Own site read 2026-11-26"
+
+  # ------------------------------------------------------- health, beauty, personal care
+  - name: Imperial Distributors
+    kind: distributor
+    categories: [health_beauty, household]
+    website: https://www.imperialdist.com/
+    contact_url: https://www.imperialdist.com/contact
+    email: info@imperialdist.com
+    phone: 508-713-6500
+    location: Worcester, MA
+    amazon_policy: unknown
+    sole_prop_ok: unknown
+    notes: "Non-food distributor of health, beauty, wellness and general merchandise. Its site lists online retailers among the customers it serves."
+    verified: "Own site read 2026-11-26"
+
+  - name: Palko Services
+    kind: distributor
+    categories: [health_beauty]
+    website: https://www.palkoservices.com/
+    account_url: https://www.palkoservices.com/index/new-account-to-palko
+    contact_url: https://www.palkoservices.com/contact
+    phone: 1-800-759-4931
+    location: Michigan City, IN
+    requirements: "Resale tax certificate on file and a signed Blanket MAP and Reseller Policy."
+    amazon_policy: restricted
+    sole_prop_ok: likely
+    notes: "Nationwide distributor of natural health products to natural-products retailers. The MAP and reseller policy will govern what can go on Amazon; read it before applying."
+    verified: "Own site read 2026-11-26"
+
+  - name: Frontier Co-op Wholesale
+    kind: brand
+    categories: [grocery, health_beauty]
+    website: https://wholesale.frontiercoop.com/
+    account_url: https://wholesale.frontiercoop.com/getting-started/
+    contact_url: https://wholesale.frontiercoop.com/contact/
+    email: customercare@frontiercoop.com
+    phone: 1-800-669-3275
+    moq: "Free shipping on orders over $250"
+    requirements: "Wholesale account. Site links a uniform sales tax exemption form and a W-9."
+    amazon_policy: unknown
+    sole_prop_ok: likely
+    brands: [Frontier Co-op, Simply Organic, Aura Cacia]
+    notes: "Member-owned co-op: spices, teas, grocery and personal care under its own brands. Ask about its marketplace resale policy first."
+    verified: "Own site read 2026-11-26"
+
+  - name: Quality King Distributors
+    kind: distributor
+    categories: [health_beauty, household]
+    website: https://www.qkd.com/
+    amazon_policy: unknown
+    sole_prop_ok: unknown
+    notes: "Large health and beauty care distributor."
+    verified: "unverified: page returned no content on 2026-11-26"
+
+  - name: Harold Levinson Associates (HLA)
+    kind: distributor
+    categories: [health_beauty, grocery, household]
+    website: https://www.hladistributors.com/
+    amazon_policy: unknown
+    sole_prop_ok: unknown
+    notes: "Convenience-store distributor (candy, HBA, general merchandise)."
+    verified: "unverified: the site's security certificate had expired on 2026-11-26"
+
+  - name: Qogita
+    kind: marketplace
+    categories: [health_beauty]
+    website: https://www.qogita.com/
+    amazon_policy: unknown
+    sole_prop_ok: unknown
+    notes: "B2B wholesale platform for health and beauty with several hundred vetted suppliers. Third-party guides say it asks for an EIN and resale certificate and that its invoices are meant to satisfy Amazon; confirm both."
+    verified: "unverified: site blocks automated readers (checked 2026-11-26)"
+
+  # ------------------------------------------------------- household, cleaning, jan-san
+  - name: S.P. Richards
+    kind: distributor
+    categories: [household]
+    website: https://www.sprichards.com/
+    account_url: https://www.sprichards.com/onboarding
+    contact_url: https://www.sprichards.com/contact-us/
+    phone: 888-436-6881
+    location: Atlanta, GA
+    amazon_policy: unknown
+    sole_prop_ok: unknown
+    notes: "National wholesale distributor of janitorial, office, furniture and technology products, selling to resellers."
+    verified: "Own site read 2026-11-26"
+
+  - name: Essendant
+    kind: distributor
+    categories: [household]
+    website: https://www.essendant.com/
+    location: Lincolnshire, IL
+    amazon_policy: unknown
+    sole_prop_ok: unknown
+    do_not_contact: true
+    notes: "DO NOT PURSUE: its homepage says Essendant filed an assignment for the benefit of creditors on September 4, 2026 (claims deadline February 22, 2027). Listed so we do not waste time on it."
+    verified: "Own site read 2026-11-26"
+
+  - name: Imperial Dade
+    kind: distributor
+    categories: [household]
+    website: https://www.imperialdade.com/
+    amazon_policy: unknown
+    sole_prop_ok: unknown
+    notes: "Janitorial and foodservice packaging distributor."
+    verified: "unverified: site blocks automated readers (checked 2026-11-26)"
+
+  - name: WebstaurantStore
+    kind: retailer
+    categories: [household, kitchen_home, grocery]
+    website: https://www.webstaurantstore.com/
+    account_url: https://www.webstaurantstore.com/myaccount.html?goto=register
+    requirements: "Account form asks for company type and name. No tax ID or resale certificate field."
+    amazon_policy: unknown
+    sole_prop_ok: yes
+    notes: "Online restaurant-supply retailer selling in bulk. Retail receipts do not count for brand ungating; useful only for open brands."
+    verified: "Own site read 2026-11-26"
+
+  - name: Costco Business Center
+    kind: retailer
+    categories: [household, grocery, health_beauty]
+    website: https://www.costcobusinessdelivery.com/
+    contact_url: https://customerservice.costcobusinessdelivery.com/
+    phone: 1-800-788-9968
+    requirements: "Open to all Costco members."
+    amazon_policy: unknown
+    sole_prop_ok: yes
+    notes: "Business-pack sizes with delivery. Retail arbitrage source: receipts do not count for ungating, and resale pack sizes need careful pack-size checks."
+    verified: "Own site read 2026-11-26"
+
+  # ------------------------------------------------------------------ grocery
+  - name: Nassau Candy
+    kind: distributor
+    categories: [grocery]
+    website: https://www.nassaucandy.com/
+    account_url: https://www.nassaucandy.com/registration/
+    contact_url: https://www.nassaucandy.com/contact/
+    email: sales@nassaucandy.com
+    phone: 1-800-486-1226
+    location: Hicksville, NY
+    amazon_policy: unknown
+    sole_prop_ok: unknown
+    notes: "Wholesale candy, gourmet food and beverage distributor; also lists household and personal care. Watch meltable restrictions (roughly April 15 to October 15) and expiration dates."
+    verified: "Own site read 2026-11-26"
+
+  - name: KeHE Distributors
+    kind: distributor
+    categories: [grocery]
+    website: https://www.kehe.com/
+    amazon_policy: unknown
+    sole_prop_ok: unknown
+    notes: "National natural, organic and specialty food distributor. Built for grocery stores; small online accounts are hard to open."
+    verified: "unverified: site blocks automated readers (checked 2026-11-26)"
+
+  - name: UNFI
+    kind: distributor
+    categories: [grocery]
+    website: https://www.unfi.com/
+    amazon_policy: unknown
+    sole_prop_ok: unknown
+    notes: "Largest US natural and conventional grocery wholesaler. Built for grocery stores."
+    verified: "unverified: page returned no content on 2026-11-26"
+
+  - name: Dot Foods
+    kind: distributor
+    categories: [grocery]
+    website: https://www.dotfoods.com/
+    account_url: https://www.dotfoods.com/partner-with-dot/
+    amazon_policy: unknown
+    sole_prop_ok: unknown
+    notes: "Food redistributor: sells to distributors rather than small resellers. Probably not a fit until volume is large."
+    verified: "Own site partly read 2026-11-26"
+
+  # ------------------------------------------------------------------ pet
+  - name: Phillips Pet Food & Supplies
+    kind: distributor
+    categories: [pet]
+    website: https://www.phillipspet.com/
+    account_url: https://www.phillipspet.com/resources/new-customers/
+    contact_url: https://www.phillipspet.com/support/contact-us/
+    email: Newaccounts@phillipspet.com
+    phone: 1-800-451-2817
+    location: Easton, PA
+    requirements: "Online application. Federal tax ID required, plus a resale or exemption certificate for each state."
+    amazon_policy: unknown
+    sole_prop_ok: likely
+    notes: "Pet food and supply distributor serving pet specialty retailers. Ask whether online-only accounts are accepted and which brands allow marketplace resale."
+    verified: "Own site read 2026-11-26"
+
+  - name: Central Pet Distribution
+    kind: distributor
+    categories: [pet]
+    website: https://www.centralpet.com/
+    account_url: https://www.centralpet.com/PartnerWithUs/BecomeaRetailPartner
+    contact_url: https://www.centralpet.com/ContactUs
+    amazon_policy: unknown
+    sole_prop_ok: unknown
+    notes: "Pet distributor, now carrying Phillips branding. Site shows a notice that account passwords were reset after a third-party security issue."
+    verified: "Own site read 2026-11-26"
+
+  - name: Wholesale Pet
+    kind: marketplace
+    categories: [pet]
+    website: https://www.wholesalepet.com/
+    account_url: https://wholesalepet.com/retailer-registration/
+    contact_url: https://wholesalepet.com/contactus/
+    email: service@wholesalepet.com
+    phone: 1 (800) 472-8984
+    requirements: "For qualified pet retailers. Needs a state tax resale ID."
+    amazon_policy: restricted
+    sole_prop_ok: likely
+    notes: "Online pet wholesale marketplace. The registration form has a 'third-party reseller (Amazon, Walmart, eBay)' business type, so marketplace sellers can apply; each brand sets its own rules."
+    verified: "Own site read 2026-11-26"
+
+  - name: Bradley Caldwell (BCI)
+    kind: distributor
+    categories: [pet, kitchen_home]
+    website: https://www.bradleycaldwell.com/
+    contact_url: https://www.bradleycaldwell.com/contact-us
+    phone: 800-257-9100
+    location: West Hazleton, PA
+    requirements: "Credit application and sales tax exemption certificate form (linked from 'Become a Customer')."
+    amazon_policy: unknown
+    sole_prop_ok: likely
+    notes: "Pet, farm and equine, lawn, garden and home lines."
+    verified: "Own site read 2026-11-26"
+
+  - name: Pet Palette Distribution
+    kind: distributor
+    categories: [pet]
+    website: https://www.petpalette.com/
+    amazon_policy: unknown
+    sole_prop_ok: unknown
+    notes: "Specialty pet distributor. The address redirects to petpalettedistribution.com."
+    verified: "unverified: redirect not followed on 2026-11-26"

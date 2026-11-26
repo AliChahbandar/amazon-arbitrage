@@ -1,0 +1,20 @@
+Subject: {{ brand }}: authorized distributor and invoice question from {{ business_name }}
+
+{{ greeting }}
+
+I am {{ contact_title_phrase }} {{ business_name }}, an online retailer selling through Amazon's FBA program. We would like to carry {{ brand }} products and want to buy them only through an authorized source.
+
+Could you please confirm:
+
+  1. Is {{ supplier_name }} an authorized distributor for {{ brand }}?
+  2. Does {{ brand }} allow your customers to resell on Amazon, and is there a MAP or reseller policy to sign?
+  3. Can your invoices show your company name, address and phone, our business name and address, and the brand, item and quantity for each line? Amazon asks for this when approving a seller for a brand.
+  4. What is the minimum first order for {{ brand }} items?
+
+{{ credentials_paragraph }}
+
+If a letter of authorization from the brand is available to your customers, we would be grateful for a copy or for the right contact at {{ brand }}.
+
+Thank you for your help.
+
+{{ signature }}

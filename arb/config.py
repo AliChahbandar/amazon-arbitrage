@@ -271,6 +271,7 @@ def update_yaml(filename: str, updates: dict[str, Any], model: type[BaseModel], 
     path = directory / filename
     rt = YAML()
     rt.preserve_quotes = True
+    rt.width = 4096  # never re-wrap long lines
     rt.indent(mapping=2, sequence=4, offset=2)
     with path.open() as fh:
         doc = rt.load(fh)

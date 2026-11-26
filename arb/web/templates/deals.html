@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% import "_macros.html" as ui %}
+{% block title %}Deals{% endblock %}
+{% macro qs(overrides) %}{% set p = {'status': state.status, 'category': state.category, 'supplier': state.supplier, 'q': state.q, 'sort': state.sort, 'dir': state.dir, 'spend': state.spend, 'review': state.review} %}{% set _ = p.update(overrides) %}?{% for k, v in p.items() if v %}{{ k }}={{ v|urlencode }}{% if not loop.last %}&amp;{% endif %}{% endfor %}{% endmacro %}
+{% macro th(key, label, cls='r') %}<th class="{{ cls }}" {% if state.sort == key %}aria-sort="{{ 'ascending' if state.dir == 'asc' else 'descending' }}"{% endif %}><a href="{{ qs({'sort': key, 'dir': 'asc' if (state.sort == key and state.dir != 'asc') else 'desc'}) }}">{{ label }}{% if state.sort == key %} <span class="arrow">{{ '▲' if state.dir == 'asc' else '▼' }}</span>{% endif %}</a></th>{% endmacro %}
+{% block content %}
+<div class="pagehead">
+  <div>
+    <h1>Deals</h1>
+    <p>{% if last_run %}Last run {{ last_run.started_at|nicedate }} by {{ last_run.triggered_by }}: {{ last_run.items_total }} supplier lines checked{% if last_run.not_found %}, {{ last_run.not_found }} not found on Amazon{% endif %}{% if last_run.errors %}, <a href="/activity">{{ last_run.errors|length }} problems</a>{% endif %}.{% else %}No run yet.{% endif %}</p>
+  </div>
+  <form method="post" action="/run"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-primary">Run the deal finder</button></form>
+</div>
+
+{% if follow_ups %}<div class="notice notice-warn">{{ follow_ups|length }} supplier follow-up{{ 's' if follow_ups|length != 1 }} due: {% for s in follow_ups[:4] %}<a href="/suppliers/{{ s.id }}">{{ s.name }}</a>{% if not loop.last %}, {% endif %}{% endfor %}{% if follow_ups|length > 4 %} and {{ follow_ups|length - 4 }} more{% endif %}.</div>{% endif %}
+
+<dl class="ledger">
+  <div><dt>Deals that pass every filter</dt><dd class="figure-xl">{{ state.counts.pass }}</dd><div class="sub">of {{ state.counts.all }} analysed</div></div>
+  <div><dt>Best net profit per unit</dt><dd class="figure-xl pos">{{ summary.best.net_profit|money if summary.best else '$0.00' }}</dd><div class="sub">{{ summary.best.title if summary.best else 'no passing deals yet' }}</div></div>
+  <div><dt>Average net margin, passing deals</dt><dd class="figure-xl">{{ summary.avg_margin|pct(1) }}</dd><div class="sub">average ROI {{ summary.avg_roi|pct }}</div></div>
+  <div><dt>Profit a month if we stocked them all</dt><dd class="figure-xl">{{ summary.monthly_profit|money(0) }}</dd><div class="sub">at our estimated share of sales</div></div>
+</dl>
+
+<nav class="tabs" aria-label="Deal status">
+  <a href="{{ qs({'status': 'pass'}) }}" aria-current="{{ 'true' if state.status == 'pass' else 'false' }}">Pass<span class="n">{{ state.counts.pass }}</span></a>
+  <a href="{{ qs({'status': 'fail'}) }}" aria-current="{{ 'true' if state.status == 'fail' else 'false' }}">Fail on the numbers<span class="n">{{ state.counts.fail }}</span></a>
+  <a href="{{ qs({'status': 'skip'}) }}" aria-current="{{ 'true' if state.status == 'skip' else 'false' }}">Skipped<span class="n">{{ state.counts.skip }}</span></a>
+  <a href="{{ qs({'status': 'all'}) }}" aria-current="{{ 'true' if state.status == 'all' else 'false' }}">All<span class="n">{{ state.counts.all }}</span></a>
+</nav>
+
+<form class="filters" method="get" action="/" data-autosubmit>
+  <input type="hidden" name="status" value="{{ state.status }}"><input type="hidden" name="sort" value="{{ state.sort }}"><input type="hidden" name="dir" value="{{ state.dir }}">
+  <div><label for="f-category">Category</label>
+    <select id="f-category" name="category"><option value="">All categories</option>{% for key, cat in cfg.categories.items() %}<option value="{{ key }}" {{ 'selected' if state.category == key }}>{{ cat.label }}</option>{% endfor %}</select></div>
+  <div><label for="f-supplier">Supplier</label>
+    <select id="f-supplier" name="supplier"><option value="">All suppliers</option>{% for sid, name in suppliers %}<option value="{{ sid }}" {{ 'selected' if state.supplier == sid|string }}>{{ name }}</option>{% endfor %}</select></div>
+  <div><label for="f-review">Review</label>
+    <select id="f-review" name="review"><option value="">Any</option>{% for k, label in [('new', 'Not reviewed'), ('approved', 'Approved'), ('watching', 'Watching'), ('rejected', 'Rejected')] %}<option value="{{ k }}" {{ 'selected' if state.review == k }}>{{ label }}</option>{% endfor %}</select></div>
+  <div><label for="f-spend">Hide minimum orders over</label>
+    <select id="f-spend" name="spend">
+      <option value="off" {{ 'selected' if state.spend == 'off' or (not state.spend and not cfg.rules.spend_filter.enabled) }}>No limit</option>
+      {% for preset in cfg.rules.spend_filter.presets %}<option value="{{ preset|int }}" {{ 'selected' if state.spend_limit == preset }}>{{ preset|money(0) }}</option>{% endfor %}
+      {% if state.spend_limit and state.spend_limit not in cfg.rules.spend_filter.presets %}<option value="{{ state.spend_limit|int }}" selected>{{ state.spend_limit|money(0) }}</option>{% endif %}
+    </select></div>
+  <div><label for="f-custom">Custom limit ($)</label><input id="f-custom" type="text" inputmode="decimal" size="7" name="spend_custom" placeholder="2500"></div>
+  <div><label for="f-q">Search</label><input id="f-q" type="search" name="q" value="{{ state.q }}" placeholder="Title, brand, ASIN, UPC"></div>
+  <button class="btn">Apply</button>
+</form>
+{% if state.hidden_by_spend %}<p class="small muted">{{ state.hidden_by_spend }} deal{{ 's' if state.hidden_by_spend != 1 }} hidden because the supplier's minimum order costs more than {{ state.spend_limit|money(0) }}.</p>{% endif %}
+
+{{ ui.legend() }}
+<div class="tablewrap">
+<table>
+  <thead><tr>
+    {{ th('title', 'Product', '') }}
+    {{ th('net_profit', 'Net profit / unit') }}
+    {{ th('margin', 'Net margin') }}
+    {{ th('roi', 'ROI') }}
+    {{ th('pess', 'If it goes badly') }}
+    <th>Where the sale price goes</th>
+    {{ th('velocity', 'My sales / month') }}
+    {{ th('spend', 'Suggested buy') }}
+    {{ th('score', 'Score') }}
+  </tr></thead>
+  <tbody>
+  {% for d in deals %}
+    <tr>
+      <td>
+        <div class="deal-title">{{ d.title }}</div>
+        <div class="deal-meta">{% if state.status == 'all' %}<span class="status status-{{ d.status }}">{{ d.status }}</span> {% endif %}{{ cfg.categories.get(d.category_key, {}).get('label', d.category_key) }}, from {{ d.supplier_name }} at {{ d.unit_cost|money }}{% if d.review_status != 'new' %}, <strong>{{ d.review_status }}</strong> by {{ d.reviewed_by }}{% endif %}</div>
+        {% if d.status != 'pass' and d.reasons %}<div class="deal-meta neg">{{ d.reasons[0] }}</div>{% endif %}
+        {{ ui.chips(d.flags) }}
+        <button class="expander" type="button" data-toggle-detail="row-{{ d.id }}" aria-expanded="false" aria-controls="row-{{ d.id }}"
+                hx-get="/deals/{{ d.id }}/detail" hx-target="#cell-{{ d.id }}" hx-swap="innerHTML">Breakdown</button>
+      </td>
+      <td class="r"><span class="figure {{ 'neg' if d.net_profit < 0 else 'pos' }}">{{ d.net_profit|money }}</span></td>
+      <td class="r num">{{ d.margin_pct|pct(1) }}</td>
+      <td class="r num">{{ d.roi_pct|pct }}</td>
+      <td class="r num">{{ ui.signed(d.pess_profit) }}</td>
+      <td>{{ ui.bar(d.econ.base) }}</td>
+      <td class="r num">{{ d.my_monthly_share|num }}<div class="deal-meta">{{ d.fba_offers if d.fba_offers is not none else '?' }} FBA offers</div></td>
+      <td class="r num">{{ d.qty_suggested|num }} units<div class="deal-meta">{{ (d.qty_suggested * d.landed_cost)|money(0) }}, min {{ d.min_order_cost|money(0) }}</div></td>
+      <td class="r num">{{ d.score|num }}</td>
+    </tr>
+    <tr class="detail-row" id="row-{{ d.id }}" hidden><td colspan="9" id="cell-{{ d.id }}"><span class="spinner" style="display:inline-block" aria-hidden="true"></span> Loading the breakdown</td></tr>
+  {% else %}
+    <tr><td colspan="9"><div class="empty"><strong>No deals match these filters.</strong>
+      {% if state.counts.all == 0 %}Import a supplier price list under <a href="/suppliers">Suppliers</a>, then run the deal finder.{% else %}Clear a filter, or look under another tab.{% endif %}</div></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% if total > deals|length %}<p class="small muted" style="margin-top:8px">Showing the first {{ deals|length }} of {{ total }}. Narrow the filters to see the rest.</p>{% endif %}
+<p class="small muted" style="margin-top:10px">Profit uses the 90-day average Buy Box price. "If it goes badly" uses the 90-day low, twice the time to sell and, for seasonal items, a post-season markdown.</p>
+{% endblock %}

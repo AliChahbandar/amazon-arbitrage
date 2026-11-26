@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Quick check{% endblock %}
+{% block content %}
+<div class="pagehead"><div><h1>Quick check</h1><p>Paste a UPC or ASIN and what one unit costs you. You get the full profit breakdown at once.</p></div></div>
+<form class="panel" method="post" action="/check" hx-post="/check" hx-target="#check-result" hx-indicator="#check-spin">
+  <input type="hidden" name="csrf_token" value="{{ csrf }}">
+  <div class="row">
+    <div class="field"><label for="code">UPC, EAN or ASIN</label><input id="code" name="code" type="text" value="{{ form.code }}" size="18" required autofocus></div>
+    <div class="field"><label for="cost">Your cost per unit ($)</label><input id="cost" name="cost" type="text" inputmode="decimal" value="{{ form.cost }}" size="8" required></div>
+    <div class="field"><label for="case_pack">Units per case</label><input id="case_pack" name="case_pack" type="number" min="1" value="{{ form.case_pack or 1 }}" style="width:90px"></div>
+    <div class="field"><label for="moq">Supplier minimum (units)</label><input id="moq" name="moq" type="number" min="1" value="{{ form.moq or 1 }}" style="width:110px"></div>
+    <div class="field"><button class="btn btn-primary">Check profit</button> <span id="check-spin" class="spinner" aria-hidden="true"></span></div>
+  </div>
+  {% if examples %}<p class="small muted" style="margin:0">Try one: {% for code, cost, title in examples %}<a href="#" data-fill='{"code": "{{ code }}", "cost": "{{ '%.2f'|format(cost) }}"}'>{{ title[:38] }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+</form>
+<div id="check-result" style="margin-top:16px">{% include "_check_result.html" %}</div>
+{% endblock %}

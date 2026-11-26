@@ -1,0 +1,17 @@
+{% import "_macros.html" as ui %}
+<div id="detail-{{ d.id }}">
+  {{ ui.detail(d, cfg, weeks_per_month) }}
+  <form class="reviewbar" hx-post="/deals/{{ d.id }}/review" hx-target="#detail-{{ d.id }}" hx-swap="outerHTML">
+    <input type="text" name="note" value="{{ d.review_note }}" placeholder="Note for your partner (optional)" aria-label="Review note">
+    <button class="btn btn-go btn-small" name="decision" value="approved">Approve to buy</button>
+    <button class="btn btn-small" name="decision" value="watching">Watch</button>
+    <button class="btn btn-small btn-danger" name="decision" value="rejected">Reject</button>
+    {% if d.review_status != 'new' %}<button class="btn btn-small" name="decision" value="new">Clear</button>{% endif %}
+    <span class="spinner" aria-hidden="true"></span>
+  </form>
+  <p class="small muted" style="margin-top:6px">
+    {% if d.review_status != 'new' %}{{ {'approved': 'Approved', 'rejected': 'Rejected', 'watching': 'Being watched'}[d.review_status] }} by <strong>{{ d.reviewed_by }}</strong> on {{ d.reviewed_at|nicedate }}.{% if saved %} Saved.{% endif %}
+    {% else %}Not reviewed yet.{% endif %}
+    Approving records the decision only. Nothing is ever bought from this screen.
+  </p>
+</div>

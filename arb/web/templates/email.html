@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block title %}Email to {{ s.name }}{% endblock %}
+{% block content %}
+{% set locked = e.status in ('sent', 'marked_sent') %}
+<div class="pagehead">
+  <div><p class="small" style="margin:0"><a href="/suppliers">Suppliers</a> / <a href="/suppliers/{{ s.id }}">{{ s.name }}</a></p><h1>{{ template_label }}</h1>
+    <p>{% if e.status == 'sent' %}Sent by {{ e.sent_by }} on {{ e.sent_at|nicedate }}.{% elif e.status == 'marked_sent' %}Sent by hand; recorded by {{ e.sent_by }} on {{ e.sent_at|nicedate }}.{% elif e.status == 'failed' %}The last attempt failed: {{ e.error }}{% else %}Draft by {{ e.created_by }}. It has not been sent.{% endif %}</p></div>
+  <div class="small muted">Sent: {{ sent.last_hour }} of {{ sent.max_hour }} this hour, {{ sent.last_day }} of {{ sent.max_day }} today</div>
+</div>
+
+<div class="grid-2">
+  <form class="panel" method="post" action="/emails/{{ e.id }}/save" id="draft-form">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="field"><label for="to">To</label><input id="to" type="email" name="to_email" value="{{ e.to_email }}" style="width:100%" {{ 'readonly' if locked }} placeholder="A public company inbox, such as sales@ or newaccounts@">
+      {% if not e.to_email and not locked %}<div class="hint">No public email is on file for {{ s.name }}. {% if s.contact_url or s.account_url %}Use their <a href="{{ s.contact_url or s.account_url }}" target="_blank" rel="noopener noreferrer">contact page</a> and paste this message into the form.{% endif %}</div>{% endif %}</div>
+    <div class="field"><label for="subject">Subject</label><input id="subject" type="text" name="subject" value="{{ e.subject }}" style="width:100%" {{ 'readonly' if locked }}></div>
+    <div class="field"><label for="body">Message</label><textarea id="body" name="body" rows="24" {{ 'readonly' if locked }}>{{ e.body }}</textarea>
+      <div class="hint">The last four lines (business name, postal address and the opt-out sentence) are required by the CAN-SPAM Act and are put back automatically if removed.</div></div>
+    {% if not locked %}<button class="btn">Save draft</button>{% endif %}
+    <button class="btn" type="button" data-copy="#body">Copy message</button>
+  </form>
+
+  <div>
+    <div class="panel">
+      <h3>Send</h3>
+      {% if locked %}
+        <p>This email is on record and can no longer be changed.</p>
+      {% else %}
+        {% if problems %}
+          <div class="notice notice-warn"><strong>Cannot send from here yet.</strong><ul style="margin:6px 0 0;padding-left:18px">{% for p in problems %}<li>{{ p }}</li>{% endfor %}</ul></div>
+        {% else %}
+          <p>Ready. This goes to <strong>{{ e.to_email }}</strong> from our own mail account the moment you click.</p>
+        {% endif %}
+        <div class="row">
+          <form method="post" action="/emails/{{ e.id }}/send"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-go" {{ 'disabled' if problems }}>Send email now</button></form>
+          <form method="post" action="/emails/{{ e.id }}/mark-sent"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn">I sent it myself</button></form>
+          <form method="post" action="/emails/{{ e.id }}/delete"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-danger">Delete draft</button></form>
+        </div>
+        <p class="small muted" style="margin-top:10px">Save your edits first: Send uses the saved draft. "I sent it myself" records that you pasted it into your own mail or their contact form, and sets the follow-up reminder.</p>
+      {% endif %}
+    </div>
+    <div class="panel">
+      <h3>Before you send</h3>
+      <ul class="steps">
+        <li>Send only to a business address the company publishes. Never a scraped or personal one.</li>
+        <li>The subject says plainly what the email is. Do not change it to something misleading.</li>
+        <li>If they ask us to stop, tick "Do not contact" on their record the same day.</li>
+        <li>Do not claim documents we do not have. The template only mentions an EIN or resale certificate if they are filled in under Settings.</li>
+      </ul>
+      <h3 style="margin-top:14px">Footer on every email</h3>
+      <pre class="mail">{{ footer }}</pre>
+    </div>
+  </div>
+</div>
+{% endblock %}

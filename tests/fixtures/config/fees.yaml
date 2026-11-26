@@ -1,0 +1,255 @@
+# Amazon US fee model. EVERY number here is config, not code.
+# Each block has the URL it came from and the date it was checked.
+#
+# IMPORTANT: Amazon's Seller Central fee pages could not be read by an automated client on
+# 2026-11-26 (they return a JavaScript shell). The fulfillment, storage and placement tables below were
+# transcribed from third-party pages that agree with each other row for row. They are marked
+# verified_against_amazon: false. Run `arb fees-check` to see what still needs a human check.
+
+meta:
+  marketplace: US
+  currency: USD
+  last_checked: 2026-11-26
+  stale_after_days: 60
+
+selling_plan:
+  professional_monthly_fee: 39.99
+  individual_per_item_fee: 0.99
+  source_url: https://sell.amazon.com/pricing
+  checked: 2026-11-26
+  verified_against_amazon: true
+
+# ---------------------------------------------------------------- size tiers
+size_tiers:
+  dim_weight_divisor: 139        # dimensional weight (lb) = L x W x H (in) / 139
+  bulky_min_width_height_in: 2   # for bulky dim weight, width and height count as at least 2 in
+  source_url: https://sellerguards.com/amazon-fba-fulfillment-fees.html
+  checked: 2026-11-26
+  verified_against_amazon: false
+  tiers:
+    - id: small_standard
+      label: Small standard
+      max_weight_lb: 1.0
+      max_longest_in: 15
+      max_median_in: 12
+      max_shortest_in: 0.75
+      weight_basis: unit              # billed on unit weight
+    - id: large_standard
+      label: Large standard
+      max_weight_lb: 20
+      max_longest_in: 18
+      max_median_in: 14
+      max_shortest_in: 8
+      weight_basis: greater           # greater of unit weight and dimensional weight
+    - id: small_bulky
+      label: Small bulky
+      max_weight_lb: 50
+      max_longest_in: 37
+      max_median_in: 28
+      max_shortest_in: 20
+      max_length_plus_girth_in: 130
+      weight_basis: greater
+      note: "Tier created Jan 15 2026. Dimension limits are from the announcement as remembered; sources disagree. Unverified."
+    - id: large_bulky
+      label: Large bulky
+      max_weight_lb: 50
+      max_longest_in: 59
+      max_median_in: 33
+      max_shortest_in: 33
+      max_length_plus_girth_in: 130
+      weight_basis: greater
+    - id: extra_large
+      label: Extra-large
+      weight_basis: greater
+
+# ------------------------------------------------- fulfillment fee rate cards
+# Price bands: "under_10" is sale price < $10.00; "10_to_50" is $10.00 to $50.00; "over_50" is > $50.00.
+# fees: [under_10, 10_to_50, over_50]
+price_bands:
+  - {id: under_10, label: "Under $10", max_price: 9.99}
+  - {id: 10_to_50, label: "$10 to $50", max_price: 50.00}
+  - {id: over_50, label: "Over $50", max_price: null}
+
+fulfillment_rate_cards:
+  - id: us_2026_nonpeak
+    label: "2026 non-peak (Jan 15 - Oct 14, 2026)"
+    effective_from: 2026-01-15
+    effective_to: 2026-10-14
+    source_url: https://amzprep.com/amazon-fba-fees/
+    cross_check_url: https://sellerguards.com/amazon-fba-fulfillment-fees.html
+    checked: 2026-11-26
+    verified_against_amazon: false
+    estimated: false
+    small_standard:               # shipping weight in oz, unit weight
+      - {max_oz: 2,  fees: [2.43, 3.32, 3.58]}
+      - {max_oz: 4,  fees: [2.49, 3.42, 3.68]}
+      - {max_oz: 6,  fees: [2.56, 3.45, 3.71]}
+      - {max_oz: 8,  fees: [2.66, 3.54, 3.80]}
+      - {max_oz: 10, fees: [2.77, 3.68, 3.94]}
+      - {max_oz: 12, fees: [2.82, 3.78, 4.04]}
+      - {max_oz: 14, fees: [2.92, 3.91, 4.17]}
+      - {max_oz: 16, fees: [2.95, 3.96, 4.22]}
+    large_standard:               # shipping weight in oz (greater of unit and dimensional)
+      - {max_oz: 4,  fees: [2.91, 3.73, 3.99]}
+      - {max_oz: 8,  fees: [3.13, 3.95, 4.21]}
+      - {max_oz: 12, fees: [3.38, 4.20, 4.46]}
+      - {max_oz: 16, fees: [3.78, 4.60, 4.86]}
+      - {max_oz: 20, fees: [4.22, 5.04, 5.30]}
+      - {max_oz: 24, fees: [4.60, 5.42, 5.68]}
+      - {max_oz: 28, fees: [4.75, 5.57, 5.83]}
+      - {max_oz: 32, fees: [5.00, 5.82, 6.08]}
+      - {max_oz: 36, fees: [5.10, 5.92, 6.18]}
+      - {max_oz: 40, fees: [5.28, 6.10, 6.36]}
+      - {max_oz: 44, fees: [5.44, 6.26, 6.52]}
+      - {max_oz: 48, fees: [5.85, 6.67, 6.93]}
+    large_standard_over_3lb:      # 3+ lb to 20 lb: base + per_interval for each interval_oz above 3 lb
+      base: [6.15, 6.97, 7.23]
+      per_interval: 0.08
+      interval_oz: 4
+    bulky:                        # base + per_lb for each lb above the first lb
+      small_bulky: {base: [6.78, 7.55, 7.55], per_lb: 0.38, first_lb: 1}
+      large_bulky: {base: [8.58, 9.35, 9.35], per_lb: 0.38, first_lb: 1}
+    extra_large:
+      - {max_lb: 50,   base: [25.56, 26.33, 26.33],   per_lb: 0.38, first_lb: 1}
+      - {max_lb: 70,   base: [36.55, 37.32, 37.32],   per_lb: 0.75, first_lb: 51}
+      - {max_lb: 150,  base: [50.55, 51.32, 51.32],   per_lb: 0.75, first_lb: 71}
+      - {max_lb: null, base: [194.18, 194.95, 194.95], per_lb: 0.19, first_lb: 151}
+
+  - id: us_2026_peak
+    label: "Holiday peak (Oct 15, 2026 - Jan 14, 2027)"
+    effective_from: 2026-10-15
+    effective_to: 2027-01-14
+    source_url: https://amzprep.com/holiday-peak-fulfillment-fees/
+    checked: 2026-11-26
+    verified_against_amazon: false
+    estimated: false
+    small_standard:
+      - {max_oz: 2,  fees: [2.62, 3.51, 3.77]}
+      - {max_oz: 4,  fees: [2.68, 3.61, 3.87]}
+      - {max_oz: 6,  fees: [2.76, 3.65, 3.91]}
+      - {max_oz: 8,  fees: [2.86, 3.74, 4.00]}
+      - {max_oz: 10, fees: [2.98, 3.89, 4.15]}
+      - {max_oz: 12, fees: [3.03, 3.99, 4.25]}
+      - {max_oz: 14, fees: [3.14, 4.13, 4.39]}
+      - {max_oz: 16, fees: [3.17, 4.18, 4.44]}
+    large_standard:
+      - {max_oz: 4,  fees: [3.15, 3.97, 4.23]}
+      - {max_oz: 8,  fees: [3.39, 4.21, 4.47]}
+      - {max_oz: 12, fees: [3.66, 4.48, 4.74]}
+      - {max_oz: 16, fees: [4.07, 4.89, 5.15]}
+      - {max_oz: 20, fees: [4.52, 5.34, 5.60]}
+      - {max_oz: 24, fees: [4.91, 5.73, 5.99]}
+      - {max_oz: 28, fees: [5.07, 5.89, 6.15]}
+      - {max_oz: 32, fees: [5.33, 6.15, 6.41]}
+      - {max_oz: 36, fees: [5.47, 6.29, 6.55]}
+      - {max_oz: 40, fees: [5.67, 6.49, 6.75]}
+      - {max_oz: 44, fees: [5.84, 6.66, 6.92]}
+      - {max_oz: 48, fees: [6.26, 7.08, 7.34]}
+    large_standard_over_3lb:
+      base: [6.69, 7.51, 7.77]
+      per_interval: 0.08
+      interval_oz: 4
+    bulky:                        # peak per-lb increments were not published by the source; non-peak used
+      small_bulky: {base: [7.82, 8.59, 8.59], per_lb: 0.38, first_lb: 1}
+      large_bulky: {base: [9.62, 10.39, 10.39], per_lb: 0.38, first_lb: 1}
+    extra_large:
+      - {max_lb: 50,   base: [28.29, 29.06, 29.06],   per_lb: 0.38, first_lb: 1}
+      - {max_lb: 70,   base: [39.36, 40.13, 40.13],   per_lb: 0.75, first_lb: 51}
+      - {max_lb: 150,  base: [54.97, 55.74, 55.74],   per_lb: 0.75, first_lb: 71}
+      - {max_lb: null, base: [202.69, 203.46, 203.46], per_lb: 0.19, first_lb: 151}
+
+  # 2027 card: Amazon announced it on Nov 5, 2026 (effective Jan 15, 2027). Only the headline increases
+  # were found, so this card is the 2026 non-peak card plus the announced per-band increases. ESTIMATE.
+  - id: us_2027_estimated
+    label: "2027 (from Jan 15, 2027) - ESTIMATED from announced increases"
+    effective_from: 2027-01-15
+    effective_to: null
+    source_url: https://amzprep.com/amazon-fba-fees/
+    cross_check_url: https://forceget.com/blog/amazon-fba-fees/
+    checked: 2026-11-26
+    verified_against_amazon: false
+    estimated: true
+    derived_from: us_2026_nonpeak
+    uplift:                       # added to every row of the base card, per price band
+      small_standard: [0.20, 0.40, 0.70]
+      large_standard: [0.12, 0.12, 0.47]   # under-$10 increase not published; $10-$50 figure assumed
+      bulky: [0.19, 0.19, 0.19]            # tiers are being restructured; average increase assumed
+      extra_large: [0.19, 0.19, 0.19]
+
+fuel_surcharge:
+  label: Fuel and logistics surcharge
+  pct_of_fulfillment_fee: 3.5
+  effective_from: 2026-04-17
+  effective_to: null              # Amazon gave no end date
+  source_url: https://www.supplychaindive.com/news/amazon-fba-2026-fuel-surcharge-increase/816462/
+  checked: 2026-11-26
+  verified_against_amazon: false
+  note: "Applied on top of the fulfillment fee, including peak rates."
+
+# ------------------------------------------------------------- storage fees
+storage:
+  source_url: https://www.prepvia.com/blogs/amazon-fba-fee-changes-2026
+  checked: 2026-11-26
+  verified_against_amazon: false
+  monthly_per_cubic_foot:
+    standard: {jan_sep: 0.78, oct_dec: 2.40}
+    bulky: {jan_sep: 0.56, oct_dec: 1.40}
+  # Aged inventory surcharge, per cubic foot per month, by days in the fulfillment center.
+  aged_inventory_surcharge:
+    - {min_days: 181, max_days: 210, per_cubic_foot: 0.50}
+    - {min_days: 211, max_days: 240, per_cubic_foot: 1.00}
+    - {min_days: 241, max_days: 270, per_cubic_foot: 1.50}
+    - {min_days: 271, max_days: 300, per_cubic_foot: 5.45}
+    - {min_days: 301, max_days: 330, per_cubic_foot: 5.70}
+    - {min_days: 331, max_days: 365, per_cubic_foot: 5.90}
+    - {min_days: 366, max_days: 455, per_cubic_foot: 6.90, per_unit_min: 0.30}
+    - {min_days: 456, max_days: null, per_cubic_foot: 7.90, per_unit_min: 0.35}
+
+# ------------------------------------------------ inbound placement service
+# Per unit, "minimal shipment splits" option. Amazon-optimized splits cost $0 but mean several shipments.
+# The range depends on which region the inbound goes to. estimate: low | mid | high picks within the range.
+inbound_placement:
+  source_url: https://www.prepvia.com/blogs/amazon-fba-fee-changes-2026
+  checked: 2026-11-26
+  verified_against_amazon: false
+  mode: minimal_split             # minimal_split | amazon_optimized (0.00)
+  estimate: mid
+  pessimistic_estimate: high
+  small_standard:
+    - {max_oz: 8,  range: [0.14, 0.32]}
+    - {max_oz: 16, range: [0.16, 0.32]}
+  large_standard:
+    - {max_lb: 0.75, range: [0.20, 0.40]}
+    - {max_lb: 1.5,  range: [0.24, 0.50]}
+    - {max_lb: 3,    range: [0.34, 0.60]}
+    - {max_lb: 5,    range: [0.38, 0.76]}
+    - {max_lb: 7,    range: [0.40, 0.98]}
+    - {max_lb: 10,   range: [0.42, 1.20]}
+    - {max_lb: 15,   range: [0.44, 1.50]}
+    - {max_lb: 20,   range: [0.55, 1.90]}
+  small_bulky:
+    - {max_lb: 5,  range: [1.10, 1.60]}
+    - {max_lb: 12, range: [1.75, 2.40]}
+    - {max_lb: 28, range: [2.74, 3.50]}
+    - {max_lb: 42, range: [3.95, 4.95]}
+    - {max_lb: 50, range: [4.80, 5.95]}
+  large_bulky:
+    - {max_lb: 5,  range: [1.30, 1.80]}
+    - {max_lb: 12, range: [2.10, 2.90]}
+    - {max_lb: 28, range: [3.40, 4.10]}
+    - {max_lb: 42, range: [4.70, 5.60]}
+    - {max_lb: 50, range: [5.50, 6.50]}
+
+# -------------------------------------------------- facts shown, not charged
+informational:
+  amazon_prep_service_ended: 2026-01-01   # Amazon no longer preps or labels; a prep center is required
+  low_inventory_level_fee:
+    note: "Charged per unit sold when days of supply drop below 28. Not modelled in per-unit profit; keep 28+ days in stock."
+    small_standard: {days_0_13: 0.89, days_14_20: 0.63, days_21_27: 0.32}
+    large_standard_to_3lb: {days_0_13: 0.97, days_14_20: 0.70, days_21_27: 0.36}
+    source_url: https://www.prepvia.com/blogs/amazon-fba-fee-changes-2026
+    checked: 2026-11-26
+  returns_processing_fee:
+    note: "Charged per returned unit above the category return-rate threshold. Covered by the returns reserve in config/costs.yaml."
+    source_url: https://www.prepvia.com/blogs/amazon-fba-fee-changes-2026
+    checked: 2026-11-26

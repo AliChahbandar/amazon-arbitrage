@@ -1,0 +1,56 @@
+# Our own cost assumptions (everything that is not an Amazon fee). Editable from the dashboard (Settings).
+# These are estimates until we have real invoices. Each has a note on where the number came from.
+
+meta:
+  last_checked: 2026-11-26
+
+default_prep_center: ready_set_prep_n_pack
+
+prep:
+  assumed_monthly_units: 300      # used for volume tiers and to spread monthly minimums / fees per unit
+  customer_type: wholesale        # wholesale | online_arbitrage (prep centers price these differently)
+  amortize_setup_fee_months: 12   # one-time setup / registration fees are spread over this many months
+
+freight:
+  supplier_to_prep_per_lb: 0.50   # ground freight from the supplier to the prep center
+  supplier_to_prep_min_per_unit: 0.10
+  prep_to_amazon_per_lb: 0.40     # Amazon partnered carrier (UPS) from prep center to the fulfillment center
+  prep_to_amazon_min_per_unit: 0.08
+  source_note: "Estimates. Partnered-carrier small parcel usually runs $0.30-$0.45/lb; supplier freight varies. Replace with real quotes."
+  checked: 2026-11-26
+
+lead_time:
+  supplier_to_prep_days: 7
+  prep_turnaround_days: 4
+  prep_to_amazon_days: 7
+  amazon_checkin_days: 5          # receiving at the fulfillment center; slower during peak
+
+sales_tax:
+  has_resale_certificate: false   # we have no resale certificate yet, so we pay sales tax on purchases
+  # When false, the prep center's state sales tax is added to the unit cost (0% in DE, MT, NH, OR).
+
+reserves:
+  returns_reserve_pct_default: 2.0  # % of sale price; per-category values in categories.yaml win
+  defect_buffer_pct: 1.0            # % of unit cost lost to damaged / unsellable / lost units
+
+seller_plan:
+  expected_monthly_units: 300     # the $39.99 Professional plan fee is spread over this many units
+
+scenario:
+  default_months_to_sell: 1.75    # about 7.5 weeks, used when a quantity has not been chosen yet
+  pessimistic_time_multiplier: 2.0
+  min_storage_months: 0.5         # never charge less than half a month of storage per unit
+
+fbm:                              # fulfilled-by-merchant comparison column
+  shipping_per_lb: 1.10
+  shipping_base: 4.25             # USPS Ground Advantage / UPS ground, light parcel
+  packaging_per_unit: 0.45
+  handling_per_unit: 0.75         # prep center pick-and-pack or our own time
+  source_note: "Estimate for commercial-rate ground shipping. Replace with our real rate card."
+  checked: 2026-11-26
+
+outreach:
+  max_emails_per_hour: 10
+  max_emails_per_day: 40
+  min_seconds_between_sends: 20
+  follow_up_after_days: 5

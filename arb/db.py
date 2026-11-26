@@ -118,6 +118,15 @@ def seed_business(session: Session) -> None:
     session.add(Setting(key="business", value=profile, updated_by="system"))
 
 
+def _yes_no(value: Any) -> str:
+    """YAML reads a bare yes/no as a boolean; turn it back into the word."""
+    if value is True:
+        return "yes"
+    if value is False:
+        return "no"
+    return str(value or "unknown")
+
+
 def seed_suppliers(session: Session) -> int:
     """Load `config/suppliers_seed.yaml`. Adds new suppliers; never touches CRM fields of existing ones."""
     path = config_dir() / "suppliers_seed.yaml"
@@ -143,12 +152,13 @@ def seed_suppliers(session: Session) -> int:
                 location=entry.get("location") or "",
                 moq_note=entry.get("moq") or "",
                 requirements=entry.get("requirements") or "",
-                amazon_policy=entry.get("amazon_policy", "unknown"),
-                sole_prop_ok=entry.get("sole_prop_ok", "unknown"),
+                amazon_policy=_yes_no(entry.get("amazon_policy", "unknown")),
+                sole_prop_ok=_yes_no(entry.get("sole_prop_ok", "unknown")),
                 brands=", ".join(entry.get("brands", [])),
                 notes=entry.get("notes") or "",
                 verified=entry.get("verified") or "",
                 is_seed=True,
+                do_not_contact=bool(entry.get("do_not_contact", False)),
             )
         )
         added += 1

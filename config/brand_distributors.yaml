@@ -1,0 +1,180 @@
+# Brand-to-distributor lookup for gated brands.
+#
+# To get ungated in a brand, Amazon usually wants invoices (often 10+ units, dated within 180 days) from the
+# manufacturer or an AUTHORIZED distributor, in a name and address that match the seller account.
+# Retail receipts, and invoices from open-to-anyone bulk sites, are normally rejected.
+#
+# confidence:
+#   site      = the distributor's own website names this brand (read on the checked date)
+#   typical   = the usual route for this kind of brand; CONFIRM the distributor carries the brand and is an
+#               authorized source before paying for inventory
+# `distributors` are names from config/suppliers_seed.yaml so the dashboard can link to the CRM record.
+
+meta:
+  checked: 2026-11-26
+  ungating_note: >-
+    Before buying for ungating, ask the distributor in writing: (1) are you an authorized distributor for
+    this brand, (2) will the invoice show your company name, address and phone, our business name and
+    address, the brand, item and quantity, and (3) have other Amazon sellers been approved with your invoices?
+
+brands:
+  # ------------------------------------------------ consumer goods houses
+  - brand: Procter & Gamble
+    aliases: [P&G, Tide, Gain, Downy, Dawn, Cascade, Gillette, Old Spice, Secret, Pantene, "Head & Shoulders", Crest, Oral-B, Olay, Febreze, Bounty, Charmin, Pampers, Swiffer, Bounce]
+    owner: Procter & Gamble
+    difficulty: 5
+    route: >-
+      P&G does not open direct accounts for small resellers. Its products reach small retailers through
+      large grocery, drug and convenience distributors, and P&G Professional lines through janitorial
+      distributors. Ask each distributor whether it is P&G-authorized and whether its invoices have been
+      accepted for Amazon ungating.
+    distributors:
+      - {name: Imperial Distributors, confidence: typical}
+      - {name: Quality King Distributors, confidence: typical}
+      - {name: Harold Levinson Associates (HLA), confidence: typical}
+      - {name: S.P. Richards, confidence: typical, note: "P&G Professional (cleaning) lines"}
+
+  - brand: Unilever
+    aliases: [Dove, Degree, Axe, Suave, TRESemme, Vaseline, Hellmann's, Lipton, Seventh Generation]
+    owner: Unilever
+    difficulty: 5
+    route: "Same route as P&G: national HBA and grocery distributors. Suave was sold to a private-equity owner in 2023 but is distributed through the same channels."
+    distributors:
+      - {name: Imperial Distributors, confidence: typical}
+      - {name: Quality King Distributors, confidence: typical}
+      - {name: Harold Levinson Associates (HLA), confidence: typical}
+
+  - brand: Henkel
+    aliases: [Persil, all, Snuggle, Dial, Schwarzkopf, Purex, Soft Scrub, got2b]
+    owner: Henkel
+    difficulty: 4
+    route: "Laundry and personal-care brands through national HBA, grocery and janitorial distributors."
+    distributors:
+      - {name: Imperial Distributors, confidence: typical}
+      - {name: Quality King Distributors, confidence: typical}
+      - {name: S.P. Richards, confidence: typical}
+
+  - brand: Colgate-Palmolive
+    aliases: [Colgate, Palmolive, Softsoap, Irish Spring, Speed Stick, Ajax, Fabuloso]
+    owner: Colgate-Palmolive
+    difficulty: 4
+    route: "National HBA and convenience distributors."
+    distributors:
+      - {name: Imperial Distributors, confidence: typical}
+      - {name: Harold Levinson Associates (HLA), confidence: typical}
+      - {name: Quality King Distributors, confidence: typical}
+
+  - brand: Clorox
+    aliases: [Clorox, Glad, Pine-Sol, Burt's Bees, Brita, Kingsford, Fresh Step]
+    owner: The Clorox Company
+    difficulty: 4
+    route: "Grocery and janitorial distributors; Burt's Bees also through natural-products distributors."
+    distributors:
+      - {name: S.P. Richards, confidence: typical}
+      - {name: Imperial Distributors, confidence: typical}
+      - {name: KeHE Distributors, confidence: typical, note: "Burt's Bees and natural lines"}
+
+  - brand: Reckitt
+    aliases: [Lysol, Finish, Air Wick, Woolite, Easy-Off, Mucinex]
+    owner: Reckitt
+    difficulty: 4
+    route: "Grocery, drug and janitorial distributors."
+    distributors:
+      - {name: S.P. Richards, confidence: typical}
+      - {name: Imperial Distributors, confidence: typical}
+
+  - brand: Kenvue
+    aliases: [Neutrogena, Aveeno, Listerine, Band-Aid, Tylenol, Johnson's]
+    owner: Kenvue (formerly Johnson & Johnson Consumer Health)
+    difficulty: 5
+    route: "National HBA and drug distributors. Topicals and over-the-counter items draw extra document checks."
+    distributors:
+      - {name: Imperial Distributors, confidence: typical}
+      - {name: Quality King Distributors, confidence: typical}
+
+  - brand: L'Oreal
+    aliases: [L'Oreal, CeraVe, Garnier, Maybelline, La Roche-Posay, NYX]
+    owner: L'Oreal
+    difficulty: 5
+    route: "Mass-market lines through HBA distributors; CeraVe and La Roche-Posay are tightly controlled and Amazon itself sells them."
+    distributors:
+      - {name: Quality King Distributors, confidence: typical}
+      - {name: Qogita, confidence: typical, note: "marketplace; check each seller's authorization"}
+
+  # ------------------------------------------------ toy brands
+  - brand: Hasbro
+    aliases: [Hasbro, Nerf, Play-Doh, Monopoly, Transformers, "Connect 4", Jenga]
+    owner: Hasbro
+    difficulty: 4
+    route: "Toy distributors. EE Distribution lists Hasbro on its own site and serves Amazon sellers."
+    distributors:
+      - {name: EE Distribution (Entertainment Earth), confidence: site}
+      - {name: Alliance Game Distributors, confidence: typical, note: "games; usually needs a store"}
+
+  - brand: Mattel
+    aliases: [Mattel, Barbie, Hot Wheels, Fisher-Price, UNO, Matchbox]
+    owner: Mattel
+    difficulty: 4
+    route: "Toy distributors. Both EE Distribution and Toysmith list Mattel on their own sites."
+    distributors:
+      - {name: EE Distribution (Entertainment Earth), confidence: site}
+      - {name: Toysmith, confidence: site}
+
+  - brand: Funko
+    aliases: [Funko, "Funko Pop!"]
+    owner: Funko
+    difficulty: 3
+    route: "Collectibles distributors. EE Distribution lists Funko on its own site."
+    distributors:
+      - {name: EE Distribution (Entertainment Earth), confidence: site}
+
+  - brand: LEGO
+    aliases: [LEGO]
+    owner: The LEGO Group
+    difficulty: 5
+    route: >-
+      LEGO sells direct to approved retailers and does not supply third-party Amazon sellers through general
+      distributors. Amazon itself is on nearly every listing. Treat LEGO as not worth pursuing for now.
+    distributors: []
+
+  - brand: Pokemon
+    aliases: [Pokemon, "Pokemon TCG"]
+    owner: The Pokemon Company International
+    difficulty: 5
+    route: "Hobby distributors only, and they require a brick-and-mortar game store. Not available to an online-only seller."
+    distributors:
+      - {name: Southern Hobby Distribution, confidence: typical, note: "brick-and-mortar stores only (stated on their site)"}
+      - {name: GTS Distribution, confidence: typical, note: "usually needs a store"}
+      - {name: Alliance Game Distributors, confidence: typical, note: "usually needs a store"}
+
+  - brand: Melissa & Doug
+    aliases: [Melissa & Doug]
+    owner: Melissa & Doug (Spin Master)
+    difficulty: 4
+    route: "Direct wholesale program with the brand. It restricts marketplace resale; ask before applying."
+    distributors: []
+
+  - brand: Spin Master
+    aliases: [Spin Master, PAW Patrol, Kinetic Sand, Rubik's]
+    owner: Spin Master
+    difficulty: 4
+    route: "Toy distributors; ask EE Distribution and Toysmith whether they carry the line you want."
+    distributors:
+      - {name: EE Distribution (Entertainment Earth), confidence: typical}
+      - {name: Toysmith, confidence: typical}
+
+  - brand: Crayola
+    aliases: [Crayola]
+    owner: Crayola (Hallmark)
+    difficulty: 3
+    route: "School, office and toy distributors."
+    distributors:
+      - {name: S.P. Richards, confidence: typical, note: "office and school supply lines"}
+
+  - brand: Disney / Nintendo (licensed goods)
+    aliases: [Disney, Nintendo, Marvel, Star Wars]
+    owner: Licensors; products are made by licensees
+    difficulty: 4
+    route: "Licensed toys come from the licensee (Hasbro, Mattel, Funko, Jakks and others), so follow the licensee's route. Collectibles through EE Distribution."
+    distributors:
+      - {name: EE Distribution (Entertainment Earth), confidence: typical}

@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% macro inputs(fields) %}
+{% for dotted, label, kind, hint, value in fields %}
+  {% if kind == 'bool' %}
+  <label class="check field"><input type="checkbox" name="{{ dotted }}" value="1" {{ 'checked' if value }}> <span>{{ label }}{% if hint %}<span class="hint" style="display:block">{{ hint }}</span>{% endif %}</span></label>
+  {% else %}
+  <div class="field"><label for="{{ dotted }}">{{ label }}</label><input id="{{ dotted }}" name="{{ dotted }}" type="number" step="{{ '1' if kind == 'int' else 'any' }}" min="0" value="{{ value }}" style="width:140px" required>{% if hint %}<div class="hint">{{ hint }}</div>{% endif %}</div>
+  {% endif %}
+{% endfor %}
+{% endmacro %}
+{% block content %}
+<div class="pagehead"><div><h1>Settings</h1><p>Rules and costs are saved to the files in <code>config/</code>, checked before saving, and the deals are recalculated straight away.</p></div></div>
+
+<div class="grid-2">
+  <form class="panel" method="post" action="/settings/business" id="business">
+    <h3>Business details</h3>
+    <p class="small muted">Used to fill email templates. The name and postal address go in the footer of every email, so use the real ones. Until there is an LLC, the business name can be our own names.</p>
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    {% set labels = {'business_name': 'Business name', 'contact_name': 'Your name', 'contact_title': 'Title', 'address': 'Postal address (street, city, state, ZIP)', 'phone': 'Phone', 'email': 'Reply-to email', 'website': 'Website or Amazon storefront link', 'ein': 'EIN (leave blank until we have one)', 'resale_certificate': 'Resale certificate number (leave blank until we have one)', 'entity_type': 'Business type', 'amazon_store_name': 'Amazon store name', 'about': 'One line about us'} %}
+    {% for key in business_fields %}
+    <div class="field"><label for="b-{{ key }}">{{ labels[key] }}</label>
+      {% if key in ('address', 'about') %}<textarea id="b-{{ key }}" name="{{ key }}" rows="2">{{ business[key] }}</textarea>
+      {% elif key == 'entity_type' %}<select id="b-{{ key }}" name="{{ key }}">{% for opt in ['Sole proprietorship', 'General partnership', 'LLC', 'Corporation'] %}<option {{ 'selected' if business[key] == opt }}>{{ opt }}</option>{% endfor %}</select>
+      {% else %}<input id="b-{{ key }}" type="{{ 'email' if key == 'email' else 'text' }}" name="{{ key }}" value="{{ business[key] }}" style="width:100%">{% endif %}</div>
+    {% endfor %}
+    <button class="btn btn-primary">Save business details</button>
+  </form>
+
+  <div>
+    <form class="panel" method="post" action="/settings/rules" id="rules">
+      <h3>Deal rules</h3>
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      {{ inputs(rule_fields) }}
+      <h3 style="margin-top:14px">Score weights</h3>
+      <p class="small muted">Must add to 100. Margin and ROI lead on purpose.</p>
+      <div class="row">
+        {% for key, label in [('margin', 'Net margin'), ('roi', 'ROI'), ('velocity', 'Velocity'), ('competition', 'Competition'), ('stability', 'Price stability')] %}
+        <div class="field"><label for="w-{{ key }}">{{ label }}</label><input id="w-{{ key }}" name="weight_{{ key }}" type="number" step="any" min="0" max="100" value="{{ weights[key] }}" style="width:90px" required></div>
+        {% endfor %}
+      </div>
+      <button class="btn btn-primary">Save rules</button>
+    </form>
+  </div>
+</div>
+
+<div class="grid-2" style="margin-top:14px">
+  <form class="panel" method="post" action="/settings/costs" id="costs">
+    <h3>Our costs and assumptions</h3>
+    <p class="small muted">Everything that is not an Amazon fee. Replace the estimates with real quotes as they come in. The default prep center and prep volume are set on the <a href="/prep-centers">Prep centers</a> page.</p>
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    {{ inputs(cost_fields) }}
+    <button class="btn btn-primary">Save costs</button>
+  </form>
+
+  <div>
+    <div class="panel">
+      <h3>Data sources</h3>
+      <dl class="kv">
+        <dt>Market data</dt><dd>{% if mock_mode %}<span class="chip chip-warn">sample data</span> No Keepa key in <code>.env</code>.{% else %}<span class="chip chip-ok">Keepa</span> live data.{% endif %}</dd>
+        <dt>Amazon SP-API</dt><dd>{% if env.spapi_enabled %}<span class="chip chip-ok">on</span>{% else %}<span class="chip">off</span> Turn on once the seller account is live (<code>docs/SPAPI_SETUP.md</code>).{% endif %}</dd>
+        <dt>Email sending</dt><dd>{% if env.smtp_configured %}<span class="chip chip-ok">ready</span> from {{ env.smtp_from_email }}{% else %}<span class="chip">not set up</span> Drafts can still be copied and sent by hand.{% endif %}</dd>
+        <dt>Cookies</dt><dd>{% if env.https_only %}Secure (HTTPS only){% else %}Local mode. Set <code>HTTPS_ONLY=true</code> when hosted.{% endif %}</dd>
+      </dl>
+      <p class="small muted" style="margin-top:8px">Keys live in <code>.env</code>, which is never committed. Edit that file and restart to change them.</p>
+    </div>
+
+    <form class="panel" method="post" action="/settings/password" id="account">
+      <h3>Change my password</h3>
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <div class="field"><label for="p-cur">Current password</label><input id="p-cur" type="password" name="current" autocomplete="current-password" required></div>
+      <div class="row">
+        <div class="field"><label for="p-new">New password</label><input id="p-new" type="password" name="new" autocomplete="new-password" minlength="10" required></div>
+        <div class="field"><label for="p-con">Repeat it</label><input id="p-con" type="password" name="confirm" autocomplete="new-password" minlength="10" required></div>
+      </div>
+      <button class="btn">Change password</button>
+      <p class="small muted" style="margin-top:8px">Accounts: {% for u in users %}{{ u.username }} (last sign-in {{ u.last_login|nicedate or 'never' }}){% if not loop.last %}, {% endif %}{% endfor %}. Once both of us have changed our passwords, delete the two password lines from <code>.env</code>.</p>
+    </form>
+  </div>
+</div>
+
+<h2 id="fees">Amazon fee sources</h2>
+<p class="muted">Every Amazon fee is in <code>config/fees.yaml</code> with the page it came from and the date it was checked. Edit the file to change a number; it is read-only here so a slip cannot quietly change every deal.</p>
+<div class="tablewrap">
+<table>
+  <thead><tr><th>Fee block</th><th>Checked</th><th>State</th><th>Source</th></tr></thead>
+  <tbody>
+  {% for r in fee_audit %}
+    <tr><td>{{ r.name }}</td><td class="num">{{ r.checked|nicedate }} <span class="muted">({{ r.age_days }} days ago)</span></td>
+      <td>{% if r.estimated %}<span class="chip chip-danger">estimate</span> {% endif %}{% if r.stale %}<span class="chip chip-danger">stale</span> {% endif %}{% if r.verified_against_amazon %}<span class="chip chip-ok">from Amazon</span>{% else %}<span class="chip chip-warn">check against Seller Central</span>{% endif %}</td>
+      <td class="small"><a href="{{ r.source_url }}" target="_blank" rel="noopener noreferrer">{{ r.source_url }}</a></td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="small muted" style="margin-top:8px">Amazon's own fee pages could not be read automatically, so the fulfillment, storage and placement tables come from third-party transcriptions that agree with each other. Compare them once with Seller Central and mark them verified in the file. <code>./run fees-check</code> prints this list in the terminal.</p>
+{% endblock %}

@@ -308,7 +308,8 @@ def inbound_placement_fee(
 
 
 def is_peak(on_date: dt.date, fees: dict[str, Any]) -> bool:
-    return "peak" in rate_card_for(on_date, fees)["id"]
+    card = rate_card_for(on_date, fees)
+    return bool(card.get("is_peak")) or card["id"].endswith("_peak")
 
 
 # ------------------------------------------------------------- audit

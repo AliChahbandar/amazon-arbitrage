@@ -1,0 +1,20 @@
+Subject: Price list request from {{ business_name }}
+
+{{ greeting }}
+
+Thank you for your help with our account at {{ supplier_name }}.
+
+Could you please send your current price list for {{ categories_text }}? A CSV or Excel file works best for us. These columns help us place accurate orders:
+
+  - UPC (or EAN)
+  - Item description and brand
+  - Case pack (units per case)
+  - Case cost or unit cost
+  - Minimum order quantity
+  - Stock status, if you track it
+
+If you publish closeout or promotional lists, please add us to that distribution as well.
+
+Thank you.
+
+{{ signature }}

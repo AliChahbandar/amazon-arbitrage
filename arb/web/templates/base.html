@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="htmx-config" content='{"allowEval": false, "includeIndicatorStyles": false}'>
+  <title>{% block title %}Deals{% endblock %} | Arbitrage desk</title>
+  <link rel="preload" href="/static/archivo.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/htmx.min.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</head>
+<body hx-headers='{"X-CSRF-Token": "{{ csrf }}"}'>
+<div class="shell">
+  <aside class="side">
+    <div class="brand">Arbitrage desk<span>Net profit after every cost</span></div>
+    <nav class="nav" aria-label="Main">
+      {% macro link(href, label, count=0) %}
+      <a href="{{ href }}" {% if path == href or (href != '/' and path.startswith(href)) %}aria-current="page"{% endif %}>{{ label }}{% if count %}<span class="count">{{ count }}</span>{% endif %}</a>
+      {% endmacro %}
+      {{ link('/', 'Deals') }}
+      {{ link('/check', 'Quick check') }}
+      {{ link('/planner', 'Order planner') }}
+      {{ link('/categories', 'Categories') }}
+      {{ link('/prep-centers', 'Prep centers') }}
+      <hr>
+      {{ link('/suppliers', 'Suppliers and outreach', follow_up_count) }}
+      <hr>
+      {{ link('/getting-started', 'Getting started') }}
+      {{ link('/activity', 'Activity') }}
+      {{ link('/settings', 'Settings') }}
+    </nav>
+    <div class="side-foot">
+      <span class="who">Signed in as <strong>{{ user }}</strong></span>
+      <form method="post" action="/logout"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="linkbtn">Sign out</button></form>
+    </div>
+  </aside>
+  <main class="main">
+    {% if mock_mode %}
+    <div class="sample-bar"><strong>Sample data.</strong> No Keepa key is set, so every product, price and supplier price list here is invented for testing. Add <code>KEEPA_API_KEY</code> to <code>.env</code> and restart to switch to real data.</div>
+    {% endif %}
+    {% for f in flashes %}<div class="notice notice-{{ f.kind }}" role="status">{{ f.message }}</div>{% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+</body>
+</html>

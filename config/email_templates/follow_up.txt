@@ -1,0 +1,13 @@
+Subject: Following up: wholesale account inquiry from {{ business_name }}
+
+{{ greeting }}
+
+I wrote on {{ last_contact_date }} about opening a wholesale account with {{ supplier_name }} and wanted to follow up in case my note was missed.
+
+We are an online retailer selling {{ categories_text }}, mainly through Amazon's FBA program. If you can share your account application, price list and minimum order, I can return the paperwork the same day.
+
+If someone else handles new accounts, I would appreciate being pointed to the right person.
+
+Thank you.
+
+{{ signature }}

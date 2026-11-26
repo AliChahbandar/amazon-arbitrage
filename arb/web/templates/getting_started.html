@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+{% block title %}Getting started{% endblock %}
+{% block content %}
+<div class="pagehead"><div><h1>Getting started</h1><p>What wholesalers ask for, what we can get today as sole proprietors, and when an LLC starts to pay for itself.</p></div></div>
+
+<div class="grid-2">
+  <div class="panel">
+    <h3>Our checklist</h3>
+    <ul class="checklist">
+    {% for key, label in checklist %}
+      <li class="{{ 'done' if key in done }}">
+        <form method="post" action="/getting-started/toggle"><input type="hidden" name="csrf_token" value="{{ csrf }}"><input type="hidden" name="item" value="{{ key }}"><button aria-label="{{ 'Mark not done' if key in done else 'Mark done' }}: {{ label }}">{{ '✓' if key in done else '' }}</button></form>
+        <div><span class="what">{{ label }}</span>{% if key in done %}<div class="small muted">Done by {{ done[key].by }} on {{ done[key].at }}</div>{% endif %}</div>
+      </li>
+    {% endfor %}
+    </ul>
+  </div>
+
+  <div>
+    <div class="panel">
+      <h3>What wholesalers usually require</h3>
+      <dl class="kv">
+        <dt>EIN</dt><dd>A federal tax ID from the IRS. Free, online, issued the same day. A sole proprietor can get one, and it keeps our Social Security numbers off supplier forms.</dd>
+        <dt>Resale certificate</dt><dd>Also called a seller's permit or sales tax permit. Issued by our state's tax agency, usually free or a small fee. It lets us buy inventory without paying sales tax and is the document distributors ask for most.</dd>
+        <dt>Business license</dt><dd>Depends on the city and county. Many home-based online sellers need only a general business license or none. Some distributors ask for a copy.</dd>
+        <dt>Business name</dt><dd>A sole proprietor trades under their own name, or registers a DBA ("doing business as") to use another one.</dd>
+        <dt>Proof we sell</dt><dd>Often a storefront link. An Amazon storefront URL works for distributors that accept online sellers; some want a physical store and will say no.</dd>
+      </dl>
+    </div>
+    <div class="panel">
+      <h3>What we can do right now, without an LLC</h3>
+      <ul class="steps">
+        <li>Open the Amazon seller account as individuals (it asks for ID, a bank account and a card).</li>
+        <li>Get an EIN and a resale certificate as a sole proprietorship or a two-person general partnership.</li>
+        <li>Apply to the suppliers below. {{ sole_ok|length }} in our list take an open sign-up or only ask for a tax ID and resale certificate.</li>
+      </ul>
+      <p class="small muted">Two people in business together without an entity are a general partnership by default, and each partner is personally liable for the business. Worth a short conversation with an accountant.</p>
+    </div>
+  </div>
+</div>
+
+<div class="grid-2" style="margin-top:14px">
+  <div class="panel">
+    <h3>When an LLC becomes worth it</h3>
+    <ul class="steps">
+      <li><strong>When a supplier we want requires one.</strong> Some large distributors and most brand-direct accounts only open for a registered entity.</li>
+      <li><strong>When inventory spend is regular.</strong> Once thousands of dollars of stock are on order each month, separating business debts from personal assets matters.</li>
+      <li><strong>Before selling anything with injury risk.</strong> Toys, topicals, grocery and pet food carry product-liability exposure. An LLC plus liability insurance is the normal setup.</li>
+      <li><strong>When Amazon asks for insurance.</strong> Amazon requires commercial liability insurance once sales pass $10,000 in a month; insurers prefer an entity.</li>
+    </ul>
+    <p class="small muted">Typical cost: a state filing fee of roughly $50 to $500 and, in some states, an annual fee. When we form one: get a new EIN for it, update the Amazon account's legal entity, and re-issue the resale certificate in the LLC's name, because invoices must match the name on the seller account for ungating.</p>
+    <p class="small muted">This page is general information, not legal or tax advice.</p>
+  </div>
+  <div class="panel">
+    <h3>Suppliers that work with sole proprietors</h3>
+    {% if sole_ok %}
+    <table class="breakdown"><tbody>
+    {% for s in sole_ok %}<tr><th scope="row"><a href="/suppliers/{{ s.id }}">{{ s.name }}</a><div class="deal-meta">{{ s.requirements or s.notes[:120] }}</div></th><td><span class="chip chip-ok">{{ 'Open sign-up' if s.sole_prop_ok == 'yes' else 'EIN and resale certificate' }}</span></td></tr>{% endfor %}
+    </tbody></table>
+    {% else %}<p class="muted">None marked yet. Update supplier records as you hear back.</p>{% endif %}
+    <p class="small muted" style="margin-top:8px">Our outreach emails sign off with the business name from <a href="/settings#business">Settings</a> ({{ business.business_name or 'not set yet' }}).</p>
+  </div>
+</div>
+{% endblock %}

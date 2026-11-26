@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% block title %}{{ s.name }}{% endblock %}
+{% block content %}
+<div class="pagehead">
+  <div><p class="small" style="margin:0"><a href="/suppliers">Suppliers</a></p><h1>{{ s.name }}</h1>
+    <p>{{ s.kind|capitalize }}{% if s.location %}, {{ s.location }}{% endif %}. {% for c in s.category_list %}{{ cfg.categories.get(c, {}).get('label', c) }}{% if not loop.last %}, {% endif %}{% endfor %}</p></div>
+  <div class="chips">{% if s.is_sample %}<span class="chip chip-warn">sample supplier</span>{% endif %}{% if s.do_not_contact %}<span class="chip chip-danger">do not contact</span>{% endif %}<span class="chip">{{ s.status_label }}</span></div>
+</div>
+
+<div class="grid-2">
+  <div>
+    <div class="panel">
+      <h3>About</h3>
+      <p>{{ s.notes or 'No notes yet.' }}</p>
+      <dl class="kv">
+        {% if s.website %}<dt>Website</dt><dd><a href="{{ s.website }}" target="_blank" rel="noopener noreferrer">{{ s.website }}</a></dd>{% endif %}
+        {% if s.account_url %}<dt>Open an account</dt><dd><a href="{{ s.account_url }}" target="_blank" rel="noopener noreferrer">{{ s.account_url }}</a></dd>{% endif %}
+        {% if s.contact_url %}<dt>Contact page</dt><dd><a href="{{ s.contact_url }}" target="_blank" rel="noopener noreferrer">{{ s.contact_url }}</a></dd>{% endif %}
+        {% if s.requirements %}<dt>They ask for</dt><dd>{{ s.requirements }}</dd>{% endif %}
+        {% if s.brands %}<dt>Brands</dt><dd>{{ s.brands }}</dd>{% endif %}
+        <dt>Checked</dt><dd>{{ s.verified or 'Not checked' }}</dd>
+      </dl>
+    </div>
+
+    <form class="panel" method="post" action="/suppliers/{{ s.id }}/update">
+      <h3>Outreach record</h3>
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <div class="row">
+        <div class="field"><label for="status">Status</label><select id="status" name="status">{% for key in statuses %}<option value="{{ key }}" {{ 'selected' if s.status == key }}>{{ STATUS_LABELS[key] }}</option>{% endfor %}</select></div>
+        <div class="field"><label for="fu">Follow up on</label><input id="fu" type="date" name="follow_up_date" value="{{ s.follow_up_date or '' }}"></div>
+      </div>
+      <div class="row">
+        <div class="field"><label for="email">Public contact email</label><input id="email" type="email" name="email" value="{{ s.email }}"></div>
+        <div class="field"><label for="phone">Phone</label><input id="phone" type="text" name="phone" value="{{ s.phone }}"></div>
+        <div class="field"><label for="website">Website</label><input id="website" type="text" name="website" value="{{ s.website }}"></div>
+      </div>
+      <div class="row">
+        <div class="field"><label for="ap">Sells to Amazon resellers</label><select id="ap" name="amazon_policy">{% for k, l in [('unknown', 'Not known yet'), ('yes', 'Yes'), ('restricted', 'Depends on brand'), ('no', 'No')] %}<option value="{{ k }}" {{ 'selected' if s.amazon_policy == k }}>{{ l }}</option>{% endfor %}</select></div>
+        <div class="field"><label for="sp">Works with sole proprietors</label><select id="sp" name="sole_prop_ok">{% for k, l in [('unknown', 'Not known yet'), ('yes', 'Yes'), ('likely', 'With EIN and resale certificate'), ('no', 'No')] %}<option value="{{ k }}" {{ 'selected' if s.sole_prop_ok == k }}>{{ l }}</option>{% endfor %}</select></div>
+        <div class="field"><label for="moq">Minimum order</label><input id="moq" type="text" name="moq_note" value="{{ s.moq_note }}" size="28"></div>
+      </div>
+      <div class="field"><label for="notes">About this supplier</label><textarea id="notes" name="notes" rows="3">{{ s.notes }}</textarea></div>
+      <label class="check field"><input type="checkbox" name="do_not_contact" value="1" {{ 'checked' if s.do_not_contact }}> Do not contact (they asked us to stop, or we decided not to pursue). Blocks sending.</label>
+      <button class="btn btn-primary">Save record</button>
+    </form>
+
+    <div class="panel" id="pricelists">
+      <h3>Price lists</h3>
+      <p class="small muted">Upload the CSV or Excel file they sent. It goes straight into the deal finder: {{ item_count }} items on file{% if deal_counts.total %}, {{ deal_counts.pass }} of {{ deal_counts.total }} matched deals pass{% endif %}.</p>
+      <form class="row" method="post" action="/suppliers/{{ s.id }}/pricelist" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <div class="field" style="margin:0"><label for="file">Price list file</label><input id="file" type="file" name="file" accept=".csv,.xlsx,.xlsm,.tsv,.txt" required></div>
+        <div class="field" style="margin:0"><label for="mapping">Column mapping</label><select id="mapping" name="mapping"><option value="">Guess from the headers</option>{% for m in mappings %}<option value="{{ m }}">{{ m }}</option>{% endfor %}</select></div>
+        <button class="btn">Import price list</button>
+      </form>
+      {% if s.price_lists %}
+      <table class="breakdown" style="margin-top:10px"><thead><tr><th>File</th><th>By</th><th class="r">Imported</th><th class="r">Skipped</th></tr></thead><tbody>
+      {% for pl in s.price_lists %}
+        <tr><th scope="row">{{ pl.filename }}<div class="deal-meta">{{ pl.uploaded_at|nicedate }}, mapping {{ pl.mapping_name or 'guessed' }}</div>
+          {% if pl.errors %}<details class="small"><summary>{{ pl.rows_skipped }} skipped rows</summary><ul style="margin:4px 0;padding-left:18px">{% for err in pl.errors[:20] %}<li>Row {{ err.row }}: {{ err.reason }}</li>{% endfor %}</ul></details>{% endif %}</th>
+          <td>{{ pl.uploaded_by }}</td><td class="r num">{{ pl.rows_imported }} of {{ pl.rows_total }}</td><td class="r num">{{ pl.rows_skipped }}</td></tr>
+      {% endfor %}
+      </tbody></table>
+      {% endif %}
+      {% if deals %}<p class="small" style="margin-top:10px">Best deals from this supplier: {% for d in deals[:4] %}{{ d.title[:40] }} (<span class="{{ 'pos' if d.net_profit > 0 else 'neg' }}">{{ d.net_profit|money }}</span>){% if not loop.last %}, {% endif %}{% endfor %}. <a href="/?status=all&amp;supplier={{ s.id }}">See all</a></p>{% endif %}
+    </div>
+  </div>
+
+  <div>
+    <div class="panel">
+      <h3>Write an email</h3>
+      {% if s.do_not_contact %}<div class="notice notice-bad">This supplier is marked do-not-contact, so nothing can be sent.</div>{% endif %}
+      {% if business_missing %}<div class="notice notice-warn">Before anything can be sent, set these under <a href="/settings#business">Settings</a>: {{ business_missing|join(', ') }}. Drafts will show placeholders until then.</div>{% endif %}
+      {% if not smtp_ready %}<p class="small muted">Email sending is not set up, so drafts can be copied into your own mail and marked as sent by hand. Add SMTP details to <code>.env</code> to send from here.</p>{% endif %}
+      <form class="row" method="post" action="/suppliers/{{ s.id }}/emails">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <div class="field" style="margin:0"><label for="tpl">Template</label><select id="tpl" name="template_key">{% for key, label in email_templates.items() %}<option value="{{ key }}">{{ label }}</option>{% endfor %}</select></div>
+        <div class="field" style="margin:0"><label for="tbrand">Brand (for a brand request)</label><input id="tbrand" type="text" name="brand" size="14"></div>
+        <button class="btn btn-primary">Create draft</button>
+      </form>
+      <p class="small muted" style="margin-top:8px">A draft is only a draft. You review and edit it on the next screen, and it leaves only if you click Send there.</p>
+      {% if s.emails %}
+      <table class="breakdown" style="margin-top:8px"><thead><tr><th>Email</th><th>State</th><th>By</th></tr></thead><tbody>
+      {% for e in s.emails %}
+        <tr><th scope="row"><a href="/emails/{{ e.id }}">{{ e.subject }}</a><div class="deal-meta">{{ (e.sent_at or e.created_at)|nicedate }}</div></th>
+          <td><span class="chip {{ {'sent': 'chip-ok', 'marked_sent': 'chip-ok', 'failed': 'chip-danger'}.get(e.status, '') }}">{{ {'draft': 'Draft', 'sent': 'Sent', 'marked_sent': 'Sent by hand', 'failed': 'Failed'}[e.status] }}</span></td>
+          <td>{{ e.sent_by or e.created_by }}</td></tr>
+      {% endfor %}
+      </tbody></table>
+      {% endif %}
+    </div>
+
+    <div class="panel" id="log">
+      <h3>Notes and history</h3>
+      <form method="post" action="/suppliers/{{ s.id }}/notes">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <div class="field"><label for="note">Add a note</label><textarea id="note" name="body" rows="2" placeholder="Spoke with their new accounts desk; they want a resale certificate first." required></textarea></div>
+        <button class="btn btn-small">Save note</button>
+      </form>
+      <ul class="log" style="margin-top:10px">
+      {% for n in s.notes_log %}
+        <li><span class="who">{{ n.username }}</span> <time>{{ n.created_at|nicedate }}</time>{% if n.kind != 'note' %} <span class="chip">{{ n.kind }}</span>{% endif %}<div>{{ n.body }}</div></li>
+      {% else %}<li class="muted">Nothing recorded yet.</li>{% endfor %}
+      </ul>
+    </div>
+  </div>
+</div>
+{% endblock %}

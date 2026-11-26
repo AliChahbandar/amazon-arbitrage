@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in | Arbitrage desk</title>
+  <link rel="stylesheet" href="/static/app.css">
+</head>
+<body>
+<div class="login">
+  <div class="login-side">
+    <div>
+      <h1>Arbitrage desk</h1>
+      <p>Wholesale deals for Amazon FBA, ranked by what is left after every cost.</p>
+    </div>
+    <div class="login-formula" aria-hidden="true">
+      sale price<br>
+      &minus; unit cost &minus; referral fee &minus; FBA fee &minus; fuel surcharge<br>
+      &minus; inbound placement &minus; freight &minus; prep &minus; storage<br>
+      &minus; returns reserve &minus; plan allocation<br>
+      <b>= net profit per unit</b>
+    </div>
+  </div>
+  <form class="login-form" method="post" action="/login">
+    <h2 style="margin-top:0">Sign in</h2>
+    {% if error %}<div class="notice notice-bad" role="alert">{{ error }}</div>{% endif %}
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="field"><label for="username">Name</label><input id="username" name="username" type="text" autocomplete="username" autofocus required></div>
+    <div class="field"><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="current-password" required></div>
+    <button class="btn btn-primary" type="submit">Sign in</button>
+    <p class="small muted" style="margin-top:16px">The two accounts are created from <code>.env</code> on first run. Forgot a password? Run <code>./run set-password NAME</code>.</p>
+  </form>
+</div>
+</body>
+</html>

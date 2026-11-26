@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Activity{% endblock %}
+{% block content %}
+<div class="pagehead"><div><h1>Activity</h1><p>Who added notes, contacted suppliers, approved deals and changed settings.</p></div></div>
+<div class="grid-2">
+  <div class="panel">
+    <h3>Recent actions</h3>
+    <ul class="log">
+    {% set names = {'login': 'signed in', 'run': 'ran the deal finder', 'deal_approved': 'approved a deal', 'deal_rejected': 'rejected a deal', 'deal_watching': 'is watching a deal', 'deal_new': 'cleared a review', 'note': 'added a note', 'supplier_status': 'changed a supplier status', 'supplier_added': 'added a supplier', 'pricelist_import': 'imported a price list', 'email_sent': 'sent an email', 'email_marked_sent': 'sent an email by hand', 'email_failed': 'tried to send an email (failed)', 'settings_business': 'updated business details', 'settings_rules': 'changed the deal rules', 'settings_costs': 'changed costs', 'default_prep_center': 'changed the default prep center', 'prep_assumptions': 'changed prep assumptions', 'password_changed': 'changed their password', 'checklist': 'updated the checklist'} %}
+    {% for a in rows %}
+      <li><span class="who">{{ a.username }}</span> {{ names.get(a.action, a.action) }} <time>{{ a.created_at|nicedate }}</time>{% if a.detail %}<div class="small muted">{{ a.detail }}</div>{% endif %}</li>
+    {% else %}<li class="muted">Nothing yet.</li>{% endfor %}
+    </ul>
+  </div>
+  <div class="panel">
+    <h3>Recent runs</h3>
+    <ul class="log">
+    {% for r in runs %}
+      <li><span class="who">Run {{ r.id }}</span> <time>{{ r.started_at|nicedate }}</time> by {{ r.triggered_by }} ({{ r.source }})
+        <div class="small">{{ r.items_total }} supplier lines, {{ r.deals_total }} deals, {{ r.deals_pass }} pass, {{ r.not_found }} not found.</div>
+        {% if r.errors %}<details class="small"><summary>{{ r.errors|length }} problems (the run carried on)</summary><ul style="margin:4px 0;padding-left:18px">{% for err in r.errors[:30] %}<li>{{ err }}</li>{% endfor %}</ul></details>{% endif %}</li>
+    {% else %}<li class="muted">No runs yet.</li>{% endfor %}
+    </ul>
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,113 @@
+{% macro bar(base, large=False) %}
+{% set a = anatomy(base) %}
+<div class="anatomy">
+  <div class="bar{% if large %} bar-lg{% endif %}{% if a.loss %} is-loss{% endif %}" role="img"
+       aria-label="Of a {{ a.price|money }} sale: {% for g in a.groups %}{{ g.label }} {{ g.value|money }}, {% endfor %}net profit {{ a.profit|money }}">
+    {% for g in a.groups %}<i class="seg-{{ g.key }}" style="width:{{ g.pct }}%" title="{{ g.label }}: {{ g.value|money }}"></i>{% endfor %}
+    {% if not a.loss %}<i class="seg-profit" style="width:{{ a.profit_pct }}%" title="Net profit: {{ a.profit|money }}"></i>{% endif %}
+  </div>
+  {% if not large %}<div class="anatomy-foot"><span>sells at {{ a.price|money }}</span>{% if a.loss %}<span class="neg">costs exceed price</span>{% endif %}</div>{% endif %}
+</div>
+{% endmacro %}
+
+{% macro legend() %}
+<p class="legend" aria-hidden="true">
+  <span><i class="seg-cost"></i>Product cost</span>
+  <span><i class="seg-logistics"></i>Freight, prep and inbound</span>
+  <span><i class="seg-amazon"></i>Amazon fees and storage</span>
+  <span><i class="seg-reserve"></i>Reserves</span>
+  <span><i class="seg-profit"></i>Net profit</span>
+</p>
+{% endmacro %}
+
+{% macro chips(flags, limit=4) %}
+<div class="chips">
+  {% for level in ['danger', 'warn', 'info'] %}{% for f in flags if f.level == level %}<span class="chip {% if level != 'info' %}chip-{{ level }}{% endif %}" title="{{ f.detail }}">{{ f.label }}</span>{% endfor %}{% endfor %}
+</div>
+{% endmacro %}
+
+{% macro signed(value) %}<span class="{{ 'neg' if value < 0 else 'pos' }}">{{ value|money }}</span>{% endmacro %}
+
+{# Full cost breakdown for one deal. `d` is a Deal row or an object with the same fields. #}
+{% macro detail(d, cfg, weeks_per_month) %}
+{% set e = d.econ %}{% set m = d.market %}
+<div class="detail">
+  <div>
+    <h3>Cost breakdown per unit</h3>
+    {{ bar(e.base, large=True) }}
+    <div style="margin-top:8px">{{ legend() }}</div>
+    <table class="breakdown">
+      <thead><tr><th></th><th class="r">90-day average</th><th class="r">Today</th><th class="r">Pessimistic</th><th class="r">If FBM</th></tr></thead>
+      <tbody>
+        <tr class="sale"><th scope="row">Sale price</th>{% for k in ['base','today','pessimistic','fbm'] %}<td class="r num">{{ e[k].sale_price|money }}</td>{% endfor %}</tr>
+        {% for row in breakdown_rows(e) %}
+        <tr><th scope="row">{{ row.label }}</th>{% for v in row['values'] %}<td class="r num">{% if v %}<span class="minus">{{ v|money }}</span>{% else %}<span class="muted">0</span>{% endif %}</td>{% endfor %}</tr>
+        {% endfor %}
+        <tr class="total"><th scope="row">Net profit per unit</th>{% for k in ['base','today','pessimistic','fbm'] %}<td class="r num">{{ signed(e[k].net_profit) }}</td>{% endfor %}</tr>
+        <tr><th scope="row">Net margin</th>{% for k in ['base','today','pessimistic','fbm'] %}<td class="r num">{{ e[k].margin_pct|pct(1) }}</td>{% endfor %}</tr>
+        <tr><th scope="row">ROI on landed cost</th>{% for k in ['base','today','pessimistic','fbm'] %}<td class="r num">{{ e[k].roi_pct|pct(1) }}</td>{% endfor %}</tr>
+        <tr><th scope="row">Landed cost (cash out)</th>{% for k in ['base','today','pessimistic','fbm'] %}<td class="r num">{{ e[k].landed_cost|money }}</td>{% endfor %}</tr>
+      </tbody>
+    </table>
+    <p class="small muted" style="margin-top:8px">
+      Pessimistic: 90-day low price{% if e.seasonal_markdown_applied %} with a post-season markdown{% endif %}, {{ e.pessimistic.months_to_sell|num(1) }} months to sell instead of {{ e.base.months_to_sell|num(1) }}, high-end placement fee.
+      {{ e.base.size_tier|replace('_', ' ')|capitalize }}, billed at {{ e.base.shipping_weight_lb|num(2) }} lb, {{ e.base.price_band|replace('_', ' ') }} price band.
+      Fee card: {{ e.base.rate_cards|join(' then ') }}.
+    </p>
+    {% for n in e.pessimistic.notes + e.base.notes %}{% if loop.first %}<ul class="small muted" style="margin:0;padding-left:18px">{% endif %}<li>{{ n }}</li>{% if loop.last %}</ul>{% endif %}{% endfor %}
+    {% if e.official_fees %}<p class="small" style="margin-top:8px">Amazon's own estimate (SP-API): referral {{ e.official_fees.referral_fee|money }}, FBA {{ e.official_fees.fba_fee|money }}.</p>{% endif %}
+
+    <h3 style="margin-top:18px">Prep center comparison</h3>
+    <table class="breakdown">
+      <thead><tr><th>Prep center</th><th class="r">Prep per unit</th><th class="r">Net profit</th><th class="r">ROI</th></tr></thead>
+      <tbody>
+      {% for p in e.prep_comparison if p.priced %}
+        <tr>
+          <th scope="row">{{ p.center_name }} <span class="muted">({{ p.state }})</span>
+            {% if p.is_default %}<span class="chip">default</span>{% endif %}
+            {% if p.center_key == e.cheapest_prep_key and not p.is_default %}<span class="chip chip-ok">best for this deal</span>{% endif %}
+            {% if not p.eligible %}<span class="chip chip-warn" title="{{ p.notes|join(' ') }}">not available to us yet</span>{% endif %}
+          </th>
+          <td class="r num">{{ p.prep_per_unit|money }}</td><td class="r num">{{ signed(p.net_profit) }}</td><td class="r num">{{ p.roi_pct|pct }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% if e.cheapest_prep_gain > 0 %}<p class="small" style="margin-top:6px">Switching from the default to the cheapest usable center adds <strong class="pos">{{ e.cheapest_prep_gain|money }}</strong> per unit on this deal.</p>{% endif %}
+  </div>
+
+  <div>
+    <h3>Verdict</h3>
+    <p><span class="status status-{{ d.status }}">{{ {'pass': 'Passes', 'fail': 'Fails', 'skip': 'Skipped'}[d.status] }}</span>
+      <span class="muted">score {{ d.score|num }} of 100</span></p>
+    {% if d.reasons %}<ul class="flaglist">{% for r in d.reasons %}<li>{{ r }}</li>{% endfor %}</ul>{% endif %}
+    {% if d.flags %}
+    <h3 style="margin-top:16px">Flags</h3>
+    <ul class="flaglist">{% for f in d.flags %}<li><span class="chip {% if f.level != 'info' %}chip-{{ f.level }}{% endif %}">{{ f.label }}</span> {{ f.detail }}</li>{% endfor %}</ul>
+    {% endif %}
+
+    <h3 style="margin-top:16px">Buy quantity</h3>
+    <dl class="kv">
+      <dt>Estimated sales</dt><dd>{% if m.monthly_sold %}{{ m.monthly_sold|num }} a month across all sellers{% else %}unknown{% endif %}</dd>
+      <dt>My share</dt><dd>{{ d.my_monthly_share|num }} a month ({{ m.fba_offers if m.fba_offers is not none else '?' }} FBA offers + us)</dd>
+      <dt>6 to 8 weeks of stock</dt><dd>{{ d.qty_low|num }} to {{ d.qty_high|num }} units</dd>
+      <dt>Suggested order</dt><dd><strong>{{ d.qty_suggested|num }} units</strong>, about {{ (d.qty_suggested * d.landed_cost)|money(0) }} landed, {{ (d.months_to_sell * weeks_per_month)|num(1) }} weeks to sell</dd>
+      <dt>Supplier minimum</dt><dd>{{ d.min_order_units|num }} units ({{ d.min_order_cost|money(0) }} landed), in cases of {{ d.case_pack_amazon_units }}</dd>
+      <dt>Expected profit</dt><dd>{{ signed(d.qty_suggested * d.net_profit) }} on the suggested order; {{ signed(d.qty_suggested * d.pess_profit) }} if things go badly</dd>
+    </dl>
+
+    <h3 style="margin-top:16px">Listing</h3>
+    <dl class="kv">
+      <dt>ASIN</dt><dd>{% if d.is_sample %}{{ d.asin }} (sample){% else %}<a href="https://www.amazon.com/dp/{{ d.asin }}" target="_blank" rel="noopener noreferrer">{{ d.asin }}</a>{% endif %}</dd>
+      <dt>Buy Box</dt><dd>{{ m.price_avg90|money }} 90-day average, {{ m.price_today|money }} today, {{ m.price_low90|money }} low</dd>
+      <dt>Amazon in stock</dt><dd>{{ m.amazon_instock_pct_90|pct }} of the last 90 days</dd>
+      <dt>Package</dt><dd>{{ m.length_in }} x {{ m.width_in }} x {{ m.height_in }} in, {{ m.weight_lb }} lb{% if m.dims_estimated %} (assumed){% endif %}</dd>
+      <dt>Pack</dt><dd>{% if d.pack.reason %}{{ d.pack.reason }}{% else %}Supplier unit and Amazon unit are the same.{% endif %}</dd>
+      {% if d.supplier_name %}<dt>Supplier</dt><dd>{{ d.supplier_name }}, {{ d.unit_cost|money }} per Amazon unit</dd>{% endif %}
+    </dl>
+    {% if d.score_parts %}
+    <p class="small muted" style="margin-top:10px">Score: margin {{ d.score_parts.margin|num(1) }} of {{ cfg.rules.scoring.weights.margin|num(1) }}, ROI {{ d.score_parts.roi|num(1) }} of {{ cfg.rules.scoring.weights.roi|num(1) }}, velocity {{ d.score_parts.velocity|num(1) }} of {{ cfg.rules.scoring.weights.velocity|num(1) }}, competition {{ d.score_parts.competition|num(1) }} of {{ cfg.rules.scoring.weights.competition|num(1) }}, price stability {{ d.score_parts.stability|num(1) }} of {{ cfg.rules.scoring.weights.stability|num(1) }}.</p>
+    {% endif %}
+  </div>
+</div>
+{% endmacro %}
