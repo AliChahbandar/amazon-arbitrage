@@ -54,6 +54,31 @@
   </form>
 
   <div>
+    <form class="panel" method="post" action="/settings/schedule" id="schedule">
+      <h3>Automatic runs</h3>
+      <p class="small muted">The deal finder re-checks every supplier item on its own while the dashboard is running. It only looks; nothing is bought or emailed.</p>
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <div class="schedule-status small">
+        {% if auto.disabled_by_env %}<span class="chip chip-warn">off</span> Turned off for this computer with <code>ARB_SCHEDULER=off</code> in <code>.env</code>.
+        {% elif not auto.enabled %}<span class="chip">off</span> Runs only when you press "Run the deal finder".
+        {% elif auto.running %}<span class="chip chip-ok">running now</span>
+        {% elif auto.active %}<span class="chip chip-ok">on</span> Next run {{ 'in under a minute' if auto.due_now else 'at ' ~ (auto.next_due|when) }}.
+        {% else %}<span class="chip chip-warn">waiting</span> Starts with the dashboard (<code>./run serve</code>).{% endif %}
+        {% if auto.last_auto %}<br>Last automatic run {{ auto.last_auto.started_at|nicedate }}: {{ auto.last_auto.deals_pass }} passing, {{ auto.last_auto.new_pass or 0 }} new.{% endif %}
+        {% if auto.last_error %}<br><span class="neg">Last automatic run failed: {{ auto.last_error }}</span>{% endif %}
+      </div>
+      <label class="check field"><input type="checkbox" name="enabled" value="1" {{ 'checked' if auto.enabled }}> <span>Look for deals automatically</span></label>
+      <div class="field"><label for="every_minutes">Minutes between runs</label><input id="every_minutes" name="every_minutes" type="number" step="1" min="15" max="1440" value="{{ auto.every_minutes }}" style="width:110px" required><div class="hint">60 is once an hour. 15 to 1440.</div></div>
+      <p class="small muted load-note">
+        {% if keepa_load.codes %}Each run looks up {{ keepa_load.codes|num }} product codes, about {{ keepa_load.per_run|num }} Keepa tokens, so {{ keepa_load.per_day|num }} a day at this interval{% if mock_mode %} once real data is on{% endif %}.
+        The smallest Keepa plan refills about {{ keepa_load.smallest_plan_per_day|num }} a day.
+        {% if keepa_load.over %}<strong>That is more than the smallest plan covers</strong>: runs will wait for tokens and take longer, and the next run starts when the last one ends. A longer interval or a bigger plan fixes it.{% else %}That fits.{% endif %}
+        {% else %}No supplier items yet, so runs cost no Keepa tokens.{% endif %}
+        Price lists saved in <code>{{ auto.folder.name }}/</code> as <code>NAME.csv</code> or <code>NAME.xlsx</code>, with a mapping at <code>config/mappings/NAME.yaml</code>, are imported before each run when they change.
+      </p>
+      <button class="btn btn-primary">Save automatic runs</button>
+    </form>
+
     <div class="panel">
       <h3>Data sources</h3>
       <dl class="kv">

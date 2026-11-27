@@ -107,8 +107,23 @@ conservative option (higher costs, stricter filters). Dated 2026-11-26.
 | 63 | Launcher script `./run` instead of an installed `arb` command. | macOS marks files inside `.venv` on the Desktop as hidden, and Python then skips the file an editable install depends on. `./run` works regardless. |
 | 64 | Business details are stored in the database, not in a config file. | The database is git-ignored; a postal address should not land in a repository. |
 | 65 | Amazon fees are read-only in the dashboard; rules and our own costs are editable. | A slip in a fee table would silently change every deal. Edit the YAML on purpose instead. |
-| 66 | A run started from the dashboard runs inside the request. | Simple and fine for sample data. With Keepa a large list can take minutes while tokens refill; use `./run run` or the daily job for those. |
+| 66 | A run started from the dashboard runs inside the request. | Simple and fine for sample data. With Keepa a large list can take minutes while tokens refill; the hourly automatic runs (71) do this in the background instead. |
 | 67 | Fonts and htmx are bundled in the repository; no CDN calls. | Works offline and leaks nothing to third parties. |
-| 68 | Git commits are local only. No GitHub repository was created and nothing was pushed. | Publishing your code is your call. |
+| 68 | Pushed to a private GitHub repository on your request. The two GitHub Actions workflow files are kept locally until the GitHub login has the `workflow` permission. | GitHub refuses workflow files without it. |
 | 69 | Docker files were written but not built. | The Docker daemon was not running on this machine. |
 | 70 | Tests run against a pinned config snapshot in `tests/fixtures/config`. | Editing rules from the dashboard must not break the hand-checked math tests. |
+
+## Automatic runs (added 2026-11-27, on request: "consistently looking for deals, once every hour")
+
+| # | Decision | Reason |
+|---|---|---|
+| 71 | The deal finder runs every 60 minutes inside the dashboard process, on by default; interval 15 to 1440 minutes, set under Settings > Automatic runs. `./run watch` does the same without the dashboard. | You asked for hourly. Running inside `./run serve` needs no cron, no extra service and works the same in Docker. Overrides the spec's "scheduling off by default" because you asked for it. |
+| 72 | The clock restarts after any finished run, including one started by hand, and after a failed attempt. | A run by hand already checked everything; a broken run should not retry every 30 seconds. |
+| 73 | One run at a time, enforced with a thread lock and a file lock (`data/run.lock`). A run that is due while another is going waits; a run by hand says so instead of queueing. Settings changes that would recalculate say "from the next run" when a run is in progress. | Two runs at once would fight over the database and double the Keepa tokens. |
+| 74 | All Keepa lookups happen before the first database write of a run, and SQLite uses write-ahead logging with a 30 second lock wait. | Keepa runs can wait minutes for tokens; the dashboard must stay usable meanwhile. |
+| 75 | A deal that starts passing gets a timestamp; it shows a "New" chip for 24 hours, and the Deals summary links to "N new in the last day". | With hourly runs you need to see what changed, not re-read the whole list. No email or push alert: nothing is sent without your click. |
+| 76 | Before each automatic run, price lists saved in `pricelists/` as NAME.csv/.xlsx with `config/mappings/NAME.yaml` are imported, only when the file changed. Files without a mapping are listed as run problems. `pricelists/` contents are git-ignored. | Lets a supplier's updated list flow in by saving the file. Supplier price lists are business data. |
+| 77 | Each automatic run rewrites the day's reports in `data/reports/` (one set of files per day). | The reports stay current without piling up 24 files a day. |
+| 78 | Settings shows the Keepa tokens a run costs (about 3 per product code) against the smallest plan (about 28,800 a day). At once an hour that plan covers about 400 product codes; beyond that, runs wait for tokens and get slower rather than fail. | Hourly runs are the main Keepa cost; you should see it before it bites. |
+| 79 | Dashboard times are shown in this computer's time zone (they are stored in UTC). | "Next run at 01:08" has to match your clock. |
+| 80 | `scripts/keep_running_mac.sh install` keeps the dashboard running at login through a LaunchAgent. Not installed for you. | Automatic runs only happen while the dashboard runs; installing a login item on your Mac is your call. |

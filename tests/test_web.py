@@ -222,6 +222,52 @@ def test_settings_validation_rejects_bad_weights(signed_in, session_dirs):
     assert (session_dirs["config"] / "rules.yaml").read_text() == before               # nothing was written
 
 
+def test_automatic_runs_settings(signed_in, session_dirs):
+    rules = session_dirs["config"] / "rules.yaml"
+    before = rules.read_text()
+    page = signed_in.get("/settings").text
+    assert "Automatic runs" in page and 'name="every_minutes"' in page and "Keepa tokens" in page
+    try:
+        csrf = token(signed_in, "/settings")
+        signed_in.post("/settings/schedule", data={"enabled": "1", "every_minutes": "30", "csrf_token": csrf})
+        from arb.config import load_config
+
+        schedule = load_config(reload=True).rules.schedule
+        assert schedule.enabled and schedule.every_minutes == 30
+        assert "# automatic runs" in rules.read_text()                      # comments survive the edit
+
+        csrf = token(signed_in, "/settings")
+        response = signed_in.post("/settings/schedule", data={"every_minutes": "5", "csrf_token": csrf})
+        assert "15 to 1440" in response.text
+        assert load_config(reload=True).rules.schedule.every_minutes == 30   # bad value not saved
+
+        csrf = token(signed_in, "/settings")
+        signed_in.post("/settings/schedule", data={"every_minutes": "60", "csrf_token": csrf})   # box unticked
+        assert load_config(reload=True).rules.schedule.enabled is False
+        assert "Automatic runs are off" in signed_in.get("/").text
+    finally:
+        rules.write_text(before)
+        from arb.config import clear_config_cache
+
+        clear_config_cache()
+
+
+def test_new_deals_filter(signed_in):
+    page = signed_in.get("/?new=1").text
+    assert "started passing in the last 24 hours" in page
+    assert signed_in.get("/?new=1&status=all").status_code == 200
+
+
+def test_run_by_hand_waits_for_a_run_in_progress(signed_in):
+    from arb.pipeline import run_slot
+
+    csrf = token(signed_in, "/")
+    with run_slot() as held:
+        assert held
+        response = signed_in.post("/run", data={"csrf_token": csrf})
+    assert "already in progress" in response.text
+
+
 def test_logout(signed_in):
     csrf = token(signed_in, "/")
     assert signed_in.post("/logout", data={"csrf_token": csrf}, follow_redirects=False).headers["location"] == "/login"

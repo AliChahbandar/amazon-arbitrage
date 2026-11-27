@@ -7,8 +7,15 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import threading
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
+
+try:  # file lock between processes; not available on Windows, where the thread lock still applies
+    import fcntl
+except ImportError:  # pragma: no cover
+    fcntl = None  # type: ignore[assignment]
 
 from pydantic import BaseModel
 from sqlalchemy import delete, select
@@ -20,6 +27,7 @@ from .fees import Dimensions, _as_date
 from .margin import DealEconomics, compute_economics
 from .market import MarketData, from_keepa, normalize_code
 from .models import Deal, Run, Supplier, SupplierItem, utcnow
+from .paths import data_dir
 from .packsize import PackResolution, pack_adjusted_unit_cost, resolve_pack
 from .scoring import Flag, QuantityPlan, build_flags, evaluate, my_share_of_sales, score_deal, suggest_quantity
 from .settings import get_env
@@ -179,6 +187,39 @@ def _item_input(item: SupplierItem, supplier: Supplier, is_sample: bool) -> Item
     )
 
 
+# ------------------------------------------------------------------ one run at a time
+_THREAD_LOCK = threading.Lock()
+
+
+@contextmanager
+def run_slot(*, blocking: bool = False) -> Iterator[bool]:
+    """Yield True when this caller may run the deal finder now.
+
+    Only one run happens at a time, across threads (the dashboard and its scheduler) and across processes
+    (`./run serve` and `./run watch`). With blocking=False a busy slot yields False straight away.
+    """
+    if not _THREAD_LOCK.acquire(blocking=blocking):
+        yield False
+        return
+    handle = None
+    try:
+        if fcntl is not None:
+            handle = open(data_dir() / "run.lock", "a+")
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+            except BlockingIOError:
+                handle.close()
+                handle = None
+                yield False
+                return
+        yield True
+    finally:
+        if handle is not None:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+            handle.close()
+        _THREAD_LOCK.release()
+
+
 def run_pipeline(
     session: Session,
     cfg: Config | None = None,
@@ -187,21 +228,21 @@ def run_pipeline(
     today: dt.date | None = None,
     username: str = "cli",
 ) -> Run:
-    """Analyse every supplier item and store the results. Review decisions on existing deals are kept."""
+    """Analyse every supplier item and store the results. Review decisions on existing deals are kept.
+
+    All market lookups happen before the first database write, so a long Keepa run (which can wait minutes
+    for tokens) never holds the database locked while the dashboard is in use.
+    """
     cfg = cfg or load_config()
     source = source or get_market_source()
     today = today or dt.date.today()
-    run = Run(source=source.name, triggered_by=username)
-    session.add(run)
-    session.flush()
+    started = utcnow()
     errors: list[str] = []
 
     rows = session.execute(select(SupplierItem, Supplier).join(Supplier, SupplierItem.supplier_id == Supplier.id)).all()
     if not source.is_mock:
         # real data: sample suppliers and their deals drop out as soon as a Keepa key is present
         rows = [(item, supplier) for item, supplier in rows if not supplier.is_sample]
-        session.execute(delete(Deal).where(Deal.is_sample.is_(True)))
-    run.items_total = len(rows)
 
     codes = list(dict.fromkeys(item.code for item, _ in rows))
     try:
@@ -211,53 +252,69 @@ def run_pipeline(
         errors.append(f"Market lookup failed: {exc}")
         products = {}
 
-    existing = {(d.supplier_id, d.code): d for d in session.scalars(select(Deal)).all()}
-    seen: set[tuple[int, str]] = set()
-    passing: list[tuple[SupplierItem, Supplier, Deal]] = []
+    results: dict[tuple[int, str], tuple[SupplierItem, Supplier, DealResult]] = {}
     not_found = 0
-
     for item, supplier in rows:
-        key = (supplier.id, item.code)
         try:
             product = products.get(item.code)
             if product is None:
                 not_found += 1
                 continue
             result = analyze(_item_input(item, supplier, supplier.is_sample or source.is_mock), product, cfg, today)
-            deal = existing.get(key)
-            if deal is None:
-                deal = Deal(supplier_id=supplier.id, code=item.code)
-                session.add(deal)
-                existing[key] = deal
-            _apply(deal, result, run.id)
-            seen.add(key)
-            if result.status == "pass":
-                passing.append((item, supplier, deal))
+            results[(supplier.id, item.code)] = (item, supplier, result)
         except Exception as exc:
             log.warning("Item %s from %s failed: %s", item.code, supplier.name, exc)
             errors.append(f"{supplier.name} / {item.code}: {exc}")
 
     # Second, more expensive pass: live offer counts only for deals that already passed (saves Keepa tokens).
-    if passing and not source.is_mock:
+    passing_keys = [key for key, (_, _, result) in results.items() if result.status == "pass"]
+    if passing_keys and not source.is_mock:
         try:
-            refined = source.lookup([item.code for item, _, _ in passing], with_offers=True)
+            refined = source.lookup(list(dict.fromkeys(key[1] for key in passing_keys)), with_offers=True)
         except Exception as exc:
             errors.append(f"Offer refinement failed: {exc}")
             refined = {}
-        for item, supplier, deal in passing:
+        for key in passing_keys:
+            item, supplier, _ = results[key]
             product = refined.get(item.code)
             if product is None:
                 continue
             try:
-                _apply(deal, analyze(_item_input(item, supplier, False), product, cfg, today), run.id)
+                results[key] = (item, supplier, analyze(_item_input(item, supplier, False), product, cfg, today))
             except Exception as exc:
                 errors.append(f"{supplier.name} / {item.code} (offers): {exc}")
 
-    _apply_spapi(session, [deal for _, _, deal in passing if deal.status == "pass"], errors)
+    # ---- database writes start here
+    run = Run(source=source.name, triggered_by=username, started_at=started, items_total=len(rows))
+    session.add(run)
+    session.flush()
+    if not source.is_mock:
+        session.execute(delete(Deal).where(Deal.is_sample.is_(True)))
+
+    existing = {(d.supplier_id, d.code): d for d in session.scalars(select(Deal)).all()}
+    now = utcnow()
+    new_pass = 0
+    passing: list[Deal] = []
+    for key, (_, _, result) in results.items():
+        deal = existing.get(key)
+        if deal is None:
+            deal = Deal(supplier_id=key[0], code=key[1])
+            session.add(deal)
+            existing[key] = deal
+        if result.status == "pass":
+            if deal.status != "pass" or deal.passing_since is None:
+                deal.passing_since = now
+                new_pass += 1
+            passing.append(deal)
+        else:
+            deal.passing_since = None
+        _apply(deal, result, run.id)
+
+    _apply_spapi(session, [deal for deal in passing if deal.status == "pass"], errors)
 
     # deals whose supplier line disappeared or is no longer found are removed
     for key, deal in existing.items():
-        if key not in seen and deal.id is not None:
+        if key not in results and deal.id is not None:
             session.delete(deal)
 
     session.flush()
@@ -265,11 +322,12 @@ def run_pipeline(
     run.deals_total = len(deals)
     run.deals_pass = sum(1 for d in deals if d.status == "pass")
     run.not_found = not_found
+    run.new_pass = new_pass
     errors.extend(getattr(source, "errors", []) or [])
     run.errors = errors[:300]
     run.finished_at = utcnow()
-    log.info("Run %s: %s items, %s deals, %s pass, %s not found, %s errors",
-             run.id, run.items_total, run.deals_total, run.deals_pass, not_found, len(errors))
+    log.info("Run %s: %s items, %s deals, %s pass (%s new), %s not found, %s errors",
+             run.id, run.items_total, run.deals_total, run.deals_pass, new_pass, not_found, len(errors))
     return run
 
 

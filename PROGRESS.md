@@ -48,7 +48,7 @@ Not verified, stated plainly:
 - Sending through a real SMTP server has not been tried (no credentials). The guardrails are tested with a stand-in transport.
 - The Docker image has not been built (the Docker daemon was not running).
 - The fee tables have not been checked against Seller Central (see QUESTIONS_FOR_ALI.md, item 1).
-- Nothing has been pushed to GitHub.
+- Pushed to a private GitHub repository later on request (workflow files held back; see DECISIONS 68).
 
 ## Update: deals page tidy-up and outreach on the deal
 
@@ -60,3 +60,18 @@ Not verified, stated plainly:
   already written about that deal, notes, and for gated brands the distributors to ask for invoices.
 - New email template `item_inquiry`, filled in with the item, its UPC and the suggested quantity.
 - Emails drafted from a deal remember the deal. Existing databases get the two new columns on start.
+
+## Update (2026-11-27): looks for deals every hour
+
+- The dashboard runs the deal finder by itself every 60 minutes (Settings > Automatic runs; 15 to 1440
+  minutes, or off). `./run watch` does the same without the dashboard.
+- Before each automatic run, changed price lists in `pricelists/` with a matching mapping are imported;
+  after it, the day's reports are rewritten.
+- One run at a time (thread and file lock). Keepa lookups now finish before the database is written, and
+  SQLite uses write-ahead logging, so the dashboard stays usable during long runs.
+- Deals that start passing are marked New for 24 hours; the Deals page shows the next run time and links to
+  the new deals. Dashboard times are now shown in local time instead of UTC.
+- Settings shows the Keepa tokens the schedule will use against the smallest plan.
+- `scripts/keep_running_mac.sh install` keeps the dashboard running from login (not installed).
+- 186 tests pass. Checked on the running dashboard: the first automatic run started 20 seconds after
+  launch (85 deals, 16 pass), and the next was shown due an hour later.

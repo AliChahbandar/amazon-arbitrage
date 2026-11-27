@@ -319,6 +319,28 @@ def serve(
     uvicorn.run("arb.web.app:app", host=host, port=port, reload=reload, proxy_headers=True, forwarded_allow_ips="*")
 
 
+@app.command()
+def watch():
+    """Look for deals on a timer without the dashboard (for a server). Interval: Settings or config/rules.yaml."""
+    _setup_logging()
+    from .config import load_config
+    from .db import init_db
+    from .scheduler import Scheduler
+
+    _mode_banner()
+    init_db()
+    schedule = load_config().rules.schedule
+    if not schedule.enabled:
+        typer.secho("Automatic runs are off (schedule.enabled in config/rules.yaml). Turn them on first.", fg=typer.colors.YELLOW)
+        raise typer.Exit(1)
+    typer.echo(f"Looking for deals every {schedule.every_minutes} minutes. Press Ctrl+C to stop.")
+    typer.echo("Nothing is bought, listed or emailed; this only runs the deal finder and writes reports.")
+    try:
+        Scheduler().run_forever()
+    except KeyboardInterrupt:
+        typer.echo("Stopped.")
+
+
 @app.command("clear-sample")
 def clear_sample():
     """Remove the sample suppliers and deals (done automatically on the first run with a Keepa key)."""

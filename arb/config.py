@@ -87,7 +87,16 @@ class Scoring(BaseModel):
     full_marks: FullMarks = FullMarks()
 
 
+class Schedule(BaseModel):
+    """Automatic runs while the dashboard (or `./run watch`) is running. They only analyse; nothing is bought or sent."""
+    enabled: bool = True
+    every_minutes: int = Field(60, ge=15, le=1440)
+    pricelists_folder: str = "pricelists"   # files dropped here are imported before each run when they change
+    write_reports: bool = True
+
+
 class Rules(BaseModel):
+    schedule: Schedule = Schedule()
     thresholds: Thresholds = Thresholds()
     skip_rules: SkipRules = SkipRules()
     flags: FlagRules = FlagRules()

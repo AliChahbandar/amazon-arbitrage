@@ -35,7 +35,9 @@ from ..models import (
 )
 from ..outreach import mailer
 from ..outreach import templates as email_templates
-from ..pipeline import ensure_sample_data, quick_check, run_pipeline
+from ..pipeline import ensure_sample_data, quick_check, run_pipeline, run_slot
+from ..scheduler import scheduler
+from ..sources.keepa_source import estimate_tokens
 from ..planner import candidate_from_deal, plan_order
 from ..prep import compare_prep_centers
 from ..reports import category_comparison
@@ -86,11 +88,32 @@ def fmt_date(value: Any) -> str:
         except ValueError:
             return value
     if isinstance(value, dt.datetime):
+        value = local_time(value)
         return f"{value:%b} {value.day}, {value:%Y} {value:%H:%M}"
     return f"{value:%b} {value.day}, {value:%Y}"
 
 
-templates.env.filters.update(money=fmt_money, pct=fmt_pct, num=fmt_num, nicedate=fmt_date)
+def local_time(value: dt.datetime) -> dt.datetime:
+    """Stored times are UTC without a zone; show them in this computer's time zone."""
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=dt.timezone.utc)
+    return value.astimezone().replace(tzinfo=None)
+
+
+def fmt_when(value: Any) -> str:
+    """'14:05' today, 'tomorrow 09:00', or a full date further out."""
+    if not value:
+        return ""
+    local = local_time(value)
+    days = (local.date() - dt.datetime.now().date()).days
+    if days == 0:
+        return f"{local:%H:%M}"
+    if days == 1:
+        return f"tomorrow {local:%H:%M}"
+    return fmt_date(value)
+
+
+templates.env.filters.update(money=fmt_money, pct=fmt_pct, num=fmt_num, nicedate=fmt_date, when=fmt_when)
 
 ANATOMY_GROUPS = [
     ("cost", "Product cost", ["unit_cost", "sales_tax"]),
@@ -161,14 +184,18 @@ async def lifespan(app: FastAPI):
     init_db()
     if get_env().mock_mode:
         try:
-            with session_scope() as session:
+            with run_slot() as acquired, session_scope() as session:
                 loaded = ensure_sample_data(session)
                 has_deals = session.scalar(select(func.count(Deal.id)))
-                if loaded or not has_deals:
+                if acquired and (loaded or not has_deals):
                     run_pipeline(session, load_config(), username="startup")
         except Exception:  # the dashboard must still start if sample loading fails
             log.exception("Could not load sample data")
-    yield
+    scheduler.start()
+    try:
+        yield
+    finally:
+        scheduler.stop()
 
 
 app = FastAPI(title="Arbitrage desk", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -269,6 +296,25 @@ def page(request: Request, name: str, session: Session, **context: Any) -> HTMLR
     return templates.TemplateResponse(request, name, context)
 
 
+def recalculate(session: Session, user: str, cfg=None) -> bool:
+    """Re-run the deal finder after a settings change. Returns False when a run is already in progress;
+    that run, or the next one, picks the change up."""
+    with run_slot() as acquired:
+        if not acquired:
+            return False
+        run_pipeline(session, cfg or load_config(reload=True), username=user)
+        session.commit()
+        return True
+
+
+BUSY_NOTE = "A run is in progress right now, so the deals will reflect this from the next run."
+NEW_DEAL_HOURS = 24
+
+
+def new_deal_cutoff() -> dt.datetime:
+    return utcnow() - dt.timedelta(hours=NEW_DEAL_HOURS)
+
+
 def back(request: Request, default: str) -> RedirectResponse:
     target = request.headers.get("referer") or default
     if not target.startswith(str(request.base_url)) and not target.startswith("/"):
@@ -360,6 +406,8 @@ def filtered_deals(session: Session, cfg, params) -> tuple[list[Deal], dict[str,
     direction = params.get("dir", "asc" if sort == "title" else "desc")
     spend_raw = (params.get("spend_custom") or params.get("spend") or "").strip()
     review = params.get("review", "")
+    only_new = params.get("new") == "1"
+    cutoff = new_deal_cutoff()
 
     deals = list(session.scalars(select(Deal)).all())
     counts = {s: sum(1 for d in deals if d.status == s) for s in ("pass", "fail", "skip")}
@@ -385,6 +433,8 @@ def filtered_deals(session: Session, cfg, params) -> tuple[list[Deal], dict[str,
             continue
         if review and d.review_status != review:
             continue
+        if only_new and not (d.passing_since and d.passing_since >= cutoff):
+            continue
         if query and query not in f"{d.title} {d.brand} {d.asin} {d.code} {d.supplier_name}".lower():
             continue
         if limit is not None and exceeds_spend_filter(d.min_order_cost, cfg.rules, limit):
@@ -395,6 +445,7 @@ def filtered_deals(session: Session, cfg, params) -> tuple[list[Deal], dict[str,
     state = {
         "status": status, "category": category, "supplier": supplier, "q": params.get("q", ""), "sort": sort,
         "dir": direction, "spend": spend_raw, "spend_limit": limit, "review": review, "counts": counts,
+        "new": "1" if only_new else "", "cutoff": cutoff,
         "hidden_by_spend": hidden_by_spend,
     }
     return out, state
@@ -414,9 +465,10 @@ def deals_page(request: Request, session: Session = Depends(db)):
         "avg_roi": sum(d.roi_pct for d in passing) / len(passing) if passing else 0,
         "monthly_profit": sum(d.net_profit * d.my_monthly_share for d in passing),
     }
+    summary["new"] = sum(1 for d in passing if d.passing_since and d.passing_since >= state["cutoff"])
     supplier_by_id = {s.id: s for s in session.scalars(select(Supplier)).all()}
     return page(request, "deals.html", session, deals=shown, total=len(deals), state=state, suppliers=suppliers,
-                last_run=last_run, summary=summary, supplier_by_id=supplier_by_id)
+                last_run=last_run, summary=summary, supplier_by_id=supplier_by_id, auto=scheduler.status(session, cfg))
 
 
 def _deal(session: Session, deal_id: int) -> Deal:
@@ -508,13 +560,22 @@ def deal_review(request: Request, deal_id: int, decision: str = Form(...), note:
 @app.post("/run", **POST)
 def run_now(request: Request, session: Session = Depends(db), user: str = Depends(current_user)):
     cfg = load_config()
+    with run_slot() as acquired:
+        if not acquired:
+            flash(request, "A run is already in progress (it may be the automatic one). The deals update when it finishes.", "warn")
+            return RedirectResponse("/", status_code=303)
+        return _run_now(request, session, user, cfg)
+
+
+def _run_now(request: Request, session: Session, user: str, cfg) -> RedirectResponse:
     try:
         if get_env().mock_mode:
             ensure_sample_data(session)
         result = run_pipeline(session, cfg, username=user)
         log_activity(session, user, "run", "run", result.id, f"{result.deals_pass} of {result.deals_total} deals pass")
+        session.commit()
         kind = "warn" if result.errors else "ok"
-        flash(request, f"Run finished: {result.deals_total} deals analysed, {result.deals_pass} pass, "
+        flash(request, f"Run finished: {result.deals_total} deals analysed, {result.deals_pass} pass ({result.new_pass} new), "
                        f"{result.not_found} codes not found, {len(result.errors)} problems.", kind)
     except Exception as exc:
         log.exception("Run failed")
@@ -607,8 +668,8 @@ def prep_default(request: Request, center: str = Form(...), session: Session = D
         save_costs({"default_prep_center": center})
         cfg = load_config(reload=True)
         log_activity(session, user, "default_prep_center", "settings", None, center)
-        run_pipeline(session, cfg, username=user)
-        flash(request, f"Default prep center is now {cfg.prep_centers[center]['name']}. Deals were recalculated.")
+        done = recalculate(session, user, cfg)
+        flash(request, f"Default prep center is now {cfg.prep_centers[center]['name']}. " + ("Deals were recalculated." if done else BUSY_NOTE))
     except ConfigError as exc:
         flash(request, f"Could not change the default: {exc}", "bad")
     return RedirectResponse("/prep-centers", status_code=303)
@@ -619,9 +680,9 @@ def prep_assumptions(request: Request, assumed_monthly_units: str = Form(...), c
                      session: Session = Depends(db), user: str = Depends(current_user)):
     try:
         save_costs({"prep.assumed_monthly_units": int(float(assumed_monthly_units)), "prep.customer_type": customer_type})
-        run_pipeline(session, load_config(reload=True), username=user)
+        done = recalculate(session, user)
         log_activity(session, user, "prep_assumptions", "settings", None, f"{assumed_monthly_units} units, {customer_type}")
-        flash(request, "Prep assumptions saved. Deals were recalculated.")
+        flash(request, "Prep assumptions saved. " + ("Deals were recalculated." if done else BUSY_NOTE))
     except (ConfigError, ValueError) as exc:
         flash(request, f"Not saved: {exc}", "bad")
     return RedirectResponse("/prep-centers", status_code=303)
@@ -963,7 +1024,47 @@ def settings_page(request: Request, session: Session = Depends(db)):
                 rule_fields=[(d, l, k, h, _value(cfg.rules, d)) for d, l, k, h in RULE_FIELDS],
                 cost_fields=[(d, l, k, h, _value(cfg.costs, d)) for d, l, k, h in COST_FIELDS],
                 weights=cfg.rules.scoring.weights, fee_audit=audit_fees(cfg.fees), env=env, source_status=source_status,
-                users=session.scalars(select(User).order_by(User.username)).all())
+                users=session.scalars(select(User).order_by(User.username)).all(),
+                auto=scheduler.status(session, cfg), keepa_load=keepa_load(session, cfg))
+
+
+KEEPA_SMALLEST_PLAN_PER_DAY = 20 * 60 * 24   # the smallest Keepa plan refills about 20 tokens a minute
+
+
+def keepa_load(session: Session, cfg) -> dict[str, Any]:
+    """Rough Keepa token use of the automatic runs, to show beside the interval setting."""
+    query = select(func.count(func.distinct(SupplierItem.code))).join(Supplier, SupplierItem.supplier_id == Supplier.id)
+    if not get_env().mock_mode:
+        query = query.where(Supplier.is_sample.is_(False))
+    codes = session.scalar(query) or 0
+    per_run = estimate_tokens(codes, buybox=True, offers=None)
+    runs_per_day = 24 * 60 / cfg.rules.schedule.every_minutes
+    per_day = int(per_run * runs_per_day)
+    return {"codes": codes, "per_run": per_run, "per_day": per_day, "runs_per_day": runs_per_day,
+            "smallest_plan_per_day": KEEPA_SMALLEST_PLAN_PER_DAY,
+            "over": per_day > KEEPA_SMALLEST_PLAN_PER_DAY}
+
+
+@app.post("/settings/schedule", **POST)
+async def settings_schedule(request: Request, session: Session = Depends(db), user: str = Depends(current_user)):
+    form = await request.form()
+    enabled = form.get("enabled") == "1"
+    try:
+        minutes = int(float(str(form.get("every_minutes", "")).strip()))
+    except ValueError:
+        flash(request, "Minutes between runs: enter a whole number.", "bad")
+        return RedirectResponse("/settings#schedule", status_code=303)
+    try:
+        save_rules({"schedule.enabled": enabled, "schedule.every_minutes": minutes})
+    except ConfigError as exc:
+        flash(request, f"Not saved: {exc.args[0] if exc.args else exc}. Use 15 to 1440 minutes.", "bad")
+        return RedirectResponse("/settings#schedule", status_code=303)
+    log_activity(session, user, "settings_schedule", "settings", None, f"{'on' if enabled else 'off'}, every {minutes} minutes")
+    if enabled:
+        flash(request, f"Automatic runs are on, every {minutes} minutes while the dashboard is running.")
+    else:
+        flash(request, "Automatic runs are off. Press \"Run the deal finder\" on the Deals page to run by hand.")
+    return RedirectResponse("/settings#schedule", status_code=303)
 
 
 @app.post("/settings/business", **POST)
@@ -989,9 +1090,9 @@ async def settings_rules(request: Request, session: Session = Depends(db), user:
     if not errors:
         try:
             save_rules({**updates, **weights})
-            run_pipeline(session, load_config(reload=True), username=user)
+            done = recalculate(session, user)
             log_activity(session, user, "settings_rules", "settings")
-            flash(request, "Rules saved. Deals were recalculated.")
+            flash(request, "Rules saved. " + ("Deals were recalculated." if done else BUSY_NOTE))
         except ConfigError as exc:
             errors.append(str(exc))
     for error in errors:
@@ -1006,9 +1107,9 @@ async def settings_costs(request: Request, session: Session = Depends(db), user:
     if not errors:
         try:
             save_costs(updates)
-            run_pipeline(session, load_config(reload=True), username=user)
+            done = recalculate(session, user)
             log_activity(session, user, "settings_costs", "settings")
-            flash(request, "Costs saved. Deals were recalculated.")
+            flash(request, "Costs saved. " + ("Deals were recalculated." if done else BUSY_NOTE))
         except ConfigError as exc:
             errors.append(str(exc))
     for error in errors:

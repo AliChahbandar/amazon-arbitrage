@@ -93,11 +93,15 @@ Everything worth keeping is in `data/arb.db` and `config/`. A nightly copy is en
 30 3 * * * cp /root/amazon-arbitrage/data/arb.db /root/backups/arb-$(date +\%F).db
 ```
 
-## Daily run on the server
+## Automatic runs on the server
 
-```
-15 7 * * * cd /root/amazon-arbitrage && docker compose exec -T app python -m arb run >> data/daily_run.log 2>&1
-```
+The dashboard container looks for deals by itself every 60 minutes (Settings > Automatic runs), so no cron
+job is needed. Run only one app container: two would each run the schedule (a lock file stops them running
+at the same moment, but every run would be done twice). For a server without the dashboard, run
+`python -m arb watch` instead.
+
+The nightly database copy above (with `sqlite3 data/arb.db ".backup ..."` if you want it consistent while a
+run is writing) is still worth keeping.
 
 ## What protects it
 

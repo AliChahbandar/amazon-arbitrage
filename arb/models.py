@@ -148,6 +148,7 @@ class Run(Base):
     deals_total: Mapped[int] = mapped_column(Integer, default=0)
     deals_pass: Mapped[int] = mapped_column(Integer, default=0)
     not_found: Mapped[int] = mapped_column(Integer, default=0)
+    new_pass: Mapped[int] = mapped_column(Integer, default=0)   # deals that started passing in this run
     errors: Mapped[Any] = mapped_column(JSON, default=list)
 
 
@@ -165,6 +166,7 @@ class Deal(Base):
     category_key: Mapped[str] = mapped_column(String(40), default="other", index=True)
 
     status: Mapped[str] = mapped_column(String(10), default="fail", index=True)   # pass | fail | skip
+    passing_since: Mapped[dt.datetime | None] = mapped_column(DateTime, nullable=True)  # when it last started passing
     reasons: Mapped[Any] = mapped_column(JSON, default=list)   # why it failed or was skipped
     flags: Mapped[Any] = mapped_column(JSON, default=list)
     score: Mapped[float] = mapped_column(Float, default=0.0)

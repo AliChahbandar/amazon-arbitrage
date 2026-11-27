@@ -1,20 +1,23 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% block title %}Deals{% endblock %}
-{% macro qs(overrides) %}{% set p = {'status': state.status, 'category': state.category, 'supplier': state.supplier, 'q': state.q, 'sort': state.sort, 'dir': state.dir, 'spend': state.spend, 'review': state.review} %}{% set _ = p.update(overrides) %}?{% for k, v in p.items() if v %}{{ k }}={{ v|urlencode }}{% if not loop.last %}&amp;{% endif %}{% endfor %}{% endmacro %}
+{% macro qs(overrides) %}{% set p = {'status': state.status, 'category': state.category, 'supplier': state.supplier, 'q': state.q, 'sort': state.sort, 'dir': state.dir, 'spend': state.spend, 'review': state.review, 'new': state.new} %}{% set _ = p.update(overrides) %}?{% for k, v in p.items() if v %}{{ k }}={{ v|urlencode }}{% if not loop.last %}&amp;{% endif %}{% endfor %}{% endmacro %}
 {% macro th(key, label, cls='r') %}<th class="{{ cls }}" {% if state.sort == key %}aria-sort="{{ 'ascending' if state.dir == 'asc' else 'descending' }}"{% endif %}><a href="{{ qs({'sort': key, 'dir': 'asc' if (state.sort == key and state.dir != 'asc') else 'desc'}) }}">{{ label }}{% if state.sort == key %} <span class="arrow">{{ '▲' if state.dir == 'asc' else '▼' }}</span>{% endif %}</a></th>{% endmacro %}
 {% block content %}
 {% set more_on = state.review or state.spend_limit %}
 <div class="pagehead">
   <div>
     <h1>Deals</h1>
-    <p>{% if last_run %}Last run {{ last_run.started_at|nicedate }} by {{ last_run.triggered_by }}{% if last_run.not_found %}, {{ last_run.not_found }} codes not found{% endif %}{% if last_run.errors %}, <a href="/activity">{{ last_run.errors|length }} problems</a>{% endif %}.{% else %}No run yet.{% endif %}</p>
+    <p>{% if last_run %}Last run {{ last_run.started_at|nicedate }} {{ 'automatically' if last_run.triggered_by == 'schedule' else 'by ' ~ last_run.triggered_by }}{% if last_run.not_found %}, {{ last_run.not_found }} codes not found{% endif %}{% if last_run.errors %}, <a href="/activity">{{ last_run.errors|length }} problems</a>{% endif %}.{% else %}No run yet.{% endif %}
+      <span class="autorun">{% if auto.running %}<span class="pulse" aria-hidden="true"></span>Checking every supplier item now.
+      {% elif auto.enabled and auto.active %}Next automatic run {{ 'in under a minute' if auto.due_now else 'at ' ~ (auto.next_due|when) }}, then every {{ auto.every_minutes }} minutes.
+      {% elif not auto.enabled %}Automatic runs are off. <a href="/settings#schedule">Turn them on</a>.{% endif %}</span></p>
   </div>
   <form method="post" action="/run"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-primary">Run the deal finder</button></form>
 </div>
 
 <dl class="ledger ledger-slim">
-  <div><dt>Passing deals</dt><dd class="figure">{{ state.counts.pass }} <span class="of">of {{ state.counts.all }}</span></dd></div>
+  <div><dt>Passing deals</dt><dd class="figure">{{ state.counts.pass }} <span class="of">of {{ state.counts.all }}</span>{% if summary.new %} <a class="of newlink" href="{{ qs({'status': 'pass', 'new': '1'}) }}">{{ summary.new }} new in the last day</a>{% endif %}</dd></div>
   <div><dt>Best net profit per unit</dt><dd class="figure pos">{{ summary.best.net_profit|money if summary.best else '$0.00' }}</dd></div>
   <div><dt>Average net margin</dt><dd class="figure">{{ summary.avg_margin|pct(1) }} <span class="of">ROI {{ summary.avg_roi|pct }}</span></dd></div>
   <div><dt>Profit a month if we stocked them all</dt><dd class="figure">{{ summary.monthly_profit|money(0) }}</dd></div>
@@ -29,6 +32,7 @@
   </nav>
   <form class="filters" method="get" action="/" data-autosubmit>
     <input type="hidden" name="status" value="{{ state.status }}">
+    {% if state.new %}<input type="hidden" name="new" value="1">{% endif %}
     <input type="search" name="q" value="{{ state.q }}" placeholder="Search title, brand, ASIN, UPC" aria-label="Search deals" class="grow">
     <select name="category" aria-label="Category"><option value="">All categories</option>{% for key, cat in cfg.categories.items() %}<option value="{{ key }}" {{ 'selected' if state.category == key }}>{{ cat.label }}</option>{% endfor %}</select>
     <select name="supplier" aria-label="Supplier"><option value="">All suppliers</option>{% for sid, name in suppliers %}<option value="{{ sid }}" {{ 'selected' if state.supplier == sid|string }}>{{ name }}</option>{% endfor %}</select>
@@ -54,6 +58,7 @@
     </details>
   </form>
 </div>
+{% if state.new %}<p class="small">Showing deals that started passing in the last 24 hours. <a href="{{ qs({'new': ''}) }}">Show all</a></p>{% endif %}
 {% if state.hidden_by_spend %}<p class="small muted">{{ state.hidden_by_spend }} deal{{ 's' if state.hidden_by_spend != 1 }} hidden: the supplier's minimum order costs more than {{ state.spend_limit|money(0) }}.</p>{% endif %}
 
 <div class="tablewrap">
@@ -76,6 +81,7 @@
       <td class="deal-cell">
         <div class="deal-title" title="{{ d.title }}">{{ d.title }}</div>
         <div class="deal-meta">
+          {% if d.status == 'pass' and d.passing_since and d.passing_since >= state.cutoff %}<span class="chip chip-new" title="Started passing {{ d.passing_since|nicedate }}">New</span>{% endif %}
           {% if state.status == 'all' %}<span class="status status-{{ d.status }}">{{ d.status }}</span>{% endif %}
           {{ cfg.categories.get(d.category_key, {}).get('label', d.category_key) }}
           {% if d.review_status != 'new' %}<span class="chip {{ 'chip-ok' if d.review_status == 'approved' else '' }}">{{ d.review_status }} by {{ d.reviewed_by }}</span>{% endif %}
