@@ -35,15 +35,15 @@ from ..models import (
 )
 from ..outreach import mailer
 from ..outreach import templates as email_templates
-from ..pipeline import ensure_sample_data, quick_check, run_pipeline
+from ..pipeline import clear_sample_data, ensure_sample_data, quick_check, run_pipeline
 from ..planner import candidate_from_deal, plan_order
 from ..prep import compare_prep_centers
 from ..reports import category_comparison
 from ..scoring import WEEKS_PER_MONTH, exceeds_spend_filter
 from ..settings import get_env
-from ..sources.base import get_market_source
+from ..sources.base import NoMarketData, get_market_source
 from ..sources.distributor import guess_mapping, import_price_list, list_mappings, load_mapping, read_table
-from ..paths import uploads_dir
+from ..paths import keepa_export_files, keepa_exports_dir, uploads_dir
 
 log = logging.getLogger("arb.web")
 HERE = Path(__file__).resolve().parent
@@ -51,6 +51,7 @@ templates = Jinja2Templates(directory=str(HERE / "templates"))
 throttle = LoginThrottle()
 PUBLIC_PATHS = {"/login", "/healthz"}
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
+KEEPA_BATCH = 5000          # barcodes per Product Viewer paste (it takes 10,000; 5,000 loads noticeably faster)
 
 
 # ------------------------------------------------------------------ template helpers
@@ -168,6 +169,15 @@ async def lifespan(app: FastAPI):
                     run_pipeline(session, load_config(), username="startup")
         except Exception:  # the dashboard must still start if sample loading fails
             log.exception("Could not load sample data")
+    else:
+        # real use: invented suppliers, prices and deals from an earlier sample run never stay on screen
+        try:
+            with session_scope() as session:
+                removed = clear_sample_data(session)
+            if removed:
+                log.info("Removed %s sample suppliers and their deals", removed)
+        except Exception:
+            log.exception("Could not remove sample data")
     yield
 
 
@@ -262,7 +272,7 @@ def page(request: Request, name: str, session: Session, **context: Any) -> HTMLR
     cfg = load_config()
     context.update(
         request=request, user=request.session.get("user"), csrf=csrf_token(request),
-        flashes=take_flashes(request), mock_mode=env.mock_mode, cfg=cfg, path=request.url.path,
+        flashes=take_flashes(request), mock_mode=env.mock_mode, no_market_data=not env.has_market_data, cfg=cfg, path=request.url.path,
         follow_up_count=len(mailer.follow_ups_due(session)) if request.session.get("user") else 0,
         today=dt.date.today(),
     )
@@ -364,6 +374,7 @@ def filtered_deals(session: Session, cfg, params) -> tuple[list[Deal], dict[str,
     deals = list(session.scalars(select(Deal)).all())
     counts = {s: sum(1 for d in deals if d.status == s) for s in ("pass", "fail", "skip")}
     counts["all"] = len(deals)
+    counts["watching"] = sum(1 for d in deals if d.status == "pass" and d.review_status == "watching")
 
     limit: float | None = None
     if spend_raw and spend_raw != "off":
@@ -383,8 +394,10 @@ def filtered_deals(session: Session, cfg, params) -> tuple[list[Deal], dict[str,
             continue
         if supplier and str(d.supplier_id) != supplier:
             continue
-        if review and d.review_status != review:
+        if review and review != "any" and d.review_status != review:
             continue
+        if not review and d.review_status == "rejected":
+            continue            # rejected deals drop off the list; the Review filter brings them back
         if query and query not in f"{d.title} {d.brand} {d.asin} {d.code} {d.supplier_name}".lower():
             continue
         if limit is not None and exceeds_spend_filter(d.min_order_cost, cfg.rules, limit):
@@ -516,6 +529,8 @@ def run_now(request: Request, session: Session = Depends(db), user: str = Depend
         kind = "warn" if result.errors else "ok"
         flash(request, f"Run finished: {result.deals_total} deals analysed, {result.deals_pass} pass, "
                        f"{result.not_found} codes not found, {len(result.errors)} problems.", kind)
+    except NoMarketData as exc:
+        flash(request, f"Nothing was run. {exc}", "warn")
     except Exception as exc:
         log.exception("Run failed")
         flash(request, f"The run stopped early: {exc}", "bad")
@@ -569,6 +584,8 @@ def check_run(request: Request, code: str = Form(""), cost: str = Form(""), case
                 error = f"{code.strip()} was not found. Check the digits, or try the ASIN instead of the UPC."
             else:
                 result = deal_view(found)
+        except NoMarketData as exc:
+            error = str(exc)
         except Exception as exc:
             log.exception("Quick check failed")
             error = f"The lookup failed: {exc}"
@@ -720,7 +737,9 @@ def supplier_page(request: Request, supplier_id: int, session: Session = Depends
         "pass": session.scalar(select(func.count(Deal.id)).where(Deal.supplier_id == supplier.id, Deal.status == "pass")),
         "total": session.scalar(select(func.count(Deal.id)).where(Deal.supplier_id == supplier.id)),
     }
+    keepa_parts = [(n + 1, n * KEEPA_BATCH + 1, min((n + 1) * KEEPA_BATCH, items)) for n in range(-(-items // KEEPA_BATCH))]
     return page(request, "supplier_detail.html", session, s=supplier, statuses=SUPPLIER_STATUSES, item_count=items,
+                keepa_parts=keepa_parts, keepa_exports=_keepa_exports(),
                 deals=deals, deal_counts=deal_counts, mappings=list_mappings(), email_templates=email_templates.TEMPLATES,
                 business_missing=email_templates.missing_business_fields(get_business(session)),
                 smtp_ready=get_env().smtp_configured)
@@ -797,6 +816,55 @@ async def supplier_pricelist(request: Request, supplier_id: int, file: UploadFil
         path.unlink(missing_ok=True)
         flash(request, f"The price list could not be imported: {exc}", "bad")
     return RedirectResponse(f"/suppliers/{supplier.id}#pricelists", status_code=303)
+
+
+# ------------------------------------------------------------------ Keepa Pro exports
+def _keepa_exports() -> list[SimpleNamespace]:
+    return [SimpleNamespace(name=p.name, size_mb=p.stat().st_size / 1_048_576,
+                            saved=dt.datetime.fromtimestamp(p.stat().st_mtime)) for p in reversed(keepa_export_files())]
+
+
+@app.get("/suppliers/{supplier_id}/keepa-barcodes/{part}.txt")
+def keepa_barcodes(supplier_id: int, part: int, session: Session = Depends(db)):
+    """One Product Viewer paste: up to KEEPA_BATCH of this supplier's barcodes, one per line."""
+    supplier = _supplier(session, supplier_id)
+    codes = session.scalars(select(SupplierItem.code).where(SupplierItem.supplier_id == supplier.id)
+                            .order_by(SupplierItem.id)).all()
+    chunk = list(dict.fromkeys(codes))[(part - 1) * KEEPA_BATCH: part * KEEPA_BATCH] if part >= 1 else []
+    if not chunk:
+        raise HTTPException(404, "There is no such part.")
+    name = f"{supplier.slug}-keepa-barcodes-part{part}.txt"
+    return PlainTextResponse("\n".join(chunk) + "\n", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.post("/keepa/upload", **POST)
+async def keepa_upload(request: Request, file: UploadFile = File(...), back: str = Form("/suppliers"),
+                       session: Session = Depends(db), user: str = Depends(current_user)):
+    from ..sources.keepa_export import missing_recommended, read_export
+
+    back = back if back.startswith("/") and not back.startswith("//") else "/suppliers"
+    filename = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(file.filename or "keepa-export.xlsx").name)[-120:]
+    if Path(filename).suffix.lower() != ".xlsx":
+        flash(request, "Export from Keepa as Excel (.xlsx) and upload that file.", "bad")
+        return RedirectResponse(back, status_code=303)
+    data = await file.read(MAX_UPLOAD_BYTES * 2 + 1)
+    if len(data) > MAX_UPLOAD_BYTES * 2:
+        flash(request, "That file is over 30 MB. Export fewer products at a time.", "bad")
+        return RedirectResponse(back, status_code=303)
+    path = keepa_exports_dir() / f"{dt.datetime.now():%Y%m%d-%H%M%S}_{filename}"
+    path.write_bytes(data)
+    try:
+        listings = len(read_export(path))
+        missing = missing_recommended(path)
+    except Exception as exc:
+        path.unlink(missing_ok=True)
+        flash(request, f"That is not a Keepa Product Viewer export: {exc}", "bad")
+        return RedirectResponse(back, status_code=303)
+    log_activity(session, user, "keepa_upload", "settings", None, f"{filename}: {listings} listings")
+    note = (f" Switch on these columns next time for better estimates: {', '.join(missing)}." if missing else "")
+    flash(request, f"Keepa export saved: {listings:,} Amazon listings. Run the deal finder to price them.{note}",
+          "warn" if missing else "ok")
+    return RedirectResponse(back, status_code=303)
 
 
 @app.get("/brands", response_class=HTMLResponse)
@@ -902,6 +970,7 @@ RULE_FIELDS: list[tuple[str, str, str, str]] = [
     ("skip_rules.max_amazon_instock_pct_90d", "Skip if Amazon was in stock more than (% of 90 days)", "float", ""),
     ("skip_rules.max_fba_offers", "Skip if more FBA offers than", "int", ""),
     ("skip_rules.max_price_drop_pct_90d", "Skip if price dropped more than (% vs 90-day average)", "float", ""),
+    ("skip_rules.min_monthly_sales", "Skip if fewer known sales a month than", "int", "1 skips listings with no sign of a sale in 30 days"),
     ("buy_quantity.weeks_of_stock_min", "Weeks of stock, low end", "float", ""),
     ("buy_quantity.weeks_of_stock_max", "Weeks of stock, high end", "float", ""),
     ("spend_filter.enabled", "Spend filter on by default", "bool", "Hides deals whose minimum order costs more than the amount below."),
@@ -956,7 +1025,15 @@ def settings_page(request: Request, session: Session = Depends(db)):
     cfg = load_config()
     env = get_env()
     try:
-        source_status = get_market_source().status() if env.mock_mode else {"source": "keepa", "note": "Key present; token status is read during a run."}
+        if env.mock_mode:
+            source_status = get_market_source().status()
+        elif env.keepa_api_key:
+            source_status = {"source": "keepa", "note": "Key present; token status is read during a run."}
+        elif keepa_export_files():
+            files = keepa_export_files()
+            source_status = {"source": "keepa_export", "note": f"{len(files)} Keepa Pro export(s), newest {files[-1].name}."}
+        else:
+            source_status = {"source": "none", "note": "No Keepa export and no Keepa key."}
     except Exception as exc:
         source_status = {"source": "error", "note": str(exc)}
     return page(request, "settings.html", session, business=get_business(session), business_fields=list(BUSINESS_DEFAULTS),
@@ -1035,18 +1112,25 @@ def settings_password(request: Request, current: str = Form(""), new: str = Form
 
 # ------------------------------------------------------------------ getting started + activity
 CHECKLIST = [
-    ("seller_account", "Open an Amazon seller account (Professional plan, $39.99 a month)"),
-    ("ein", "Get a free EIN from the IRS (online, same day, works for sole proprietors)"),
-    ("dba", "Register a business name (DBA) with the county or state, if we do not want to trade under our own names"),
+    ("dba", "Pick our business name: our own names, or a brand name registered as a DBA with the county or state"),
+    ("gmail", "Create the shared business Gmail and give the other partner delegate access"),
+    ("accountant", "Talk to an accountant: two owners with no entity are a general partnership, each personally liable"),
+    ("ein", "Get a free EIN from the IRS (online, same day)"),
     ("resale", "Get a state resale certificate (seller's permit) from our state's tax agency"),
+    ("license", "Get the Hillsborough County local business tax receipt, plus the City of Tampa one if we are inside city limits"),
     ("bank", "Open a separate business bank account"),
-    ("keepa", "Subscribe to Keepa's API and paste the key into .env"),
-    ("prep", "Open an account with a prep center and record its address as our ship-to"),
+    ("address", "Get a mailing address for email footers (a PO box or virtual mailbox is fine) and fill in Settings > Business details"),
+    ("seller_account", "Open an Amazon seller account (Professional plan, $39.99 a month)"),
+    ("keepa", "Subscribe to Keepa Pro (€29 a month) and give Claude one Product Viewer export to build the importer"),
+    ("smtp", "Turn on 2-step verification on the Gmail, create an App Password and paste it into .env as SMTP_PASSWORD"),
+    ("passwords", "Change both dashboard passwords under Settings and delete the USER1/USER2_PASSWORD lines from .env"),
+    ("fees", "Check the fee tables against Seller Central, including the 2027 fee card (about 20 minutes)"),
+    ("prep", "Choose a prep center, get real freight quotes, and record its address as our ship-to"),
     ("first_supplier", "Get approved by a first wholesaler and import its price list"),
-    ("first_order", "Place a first small order that passes every filter"),
+    ("first_order", "Place a first small order that passes every filter, after checking the top deals on Amazon by hand"),
+    ("spapi", "Connect SP-API once the seller account is live: official fees, gating checks and our own price tracker"),
     ("llc", "Decide on an LLC once orders are regular (see below)"),
     ("insurance", "Get general liability insurance when Amazon asks for it (after $10,000 of sales in a month)"),
-    ("spapi", "Connect SP-API once the seller account is live, for official fees and gating checks"),
 ]
 
 

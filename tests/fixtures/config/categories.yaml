@@ -11,6 +11,7 @@ categories:
     label: Toys & Games
     amazon_category: Toys and Games
     keepa_root_categories: [165793011]
+    keepa_root_names: ["Toys & Games"]          # root names as a Keepa Product Viewer export shows them
     keywords: [toy, toys, game, games, puzzle, lego, doll, plush, playset, action figure, board game, card game]
     referral:
       tiers: [{max_price: null, pct: 15.0}]
@@ -64,6 +65,7 @@ categories:
     label: Kitchen & Home
     amazon_category: Home and Kitchen
     keepa_root_categories: [1055398, 284507]
+    keepa_root_names: ["Home & Kitchen", "Kitchen & Dining"]
     keywords: [kitchen, utensil, spatula, storage, container, organizer, gadget, peeler, whisk, cookware, bakeware]
     referral:
       tiers: [{max_price: null, pct: 15.0}]
@@ -80,6 +82,7 @@ categories:
     label: Health, Beauty & Personal Care
     amazon_category: Beauty, Health, and Personal Care
     keepa_root_categories: [3760911, 3760901]
+    keepa_root_names: ["Beauty & Personal Care", "Health & Household"]
     keywords: [deodorant, shampoo, conditioner, soap, body wash, lotion, toothpaste, razor, antiperspirant, skincare]
     referral:
       # 8% when the total sales price is $10.00 or less, otherwise 15%.
@@ -118,6 +121,7 @@ categories:
     label: Grocery & Gourmet
     amazon_category: Grocery and Gourmet
     keepa_root_categories: [16310101]
+    keepa_root_names: ["Grocery & Gourmet Food"]
     keywords: [snack, coffee, tea, candy, chocolate, cereal, sauce, spice, protein bar, gum]
     referral:
       # 8% when the total sales price is $15.00 or less, otherwise 15%. No minimum listed.
@@ -139,6 +143,7 @@ categories:
     label: Pet Supplies
     amazon_category: Pet Supplies
     keepa_root_categories: [2619533011]
+    keepa_root_names: ["Pet Supplies"]
     keywords: [dog, cat, pet, treat, treats, leash, litter, chew, kibble, aquarium]
     referral:
       # 15%, except 22% for veterinary diets (not modelled; flag manually).

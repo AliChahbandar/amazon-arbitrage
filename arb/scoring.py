@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime as dt
 import math
 import re
+import unicodedata
 from difflib import SequenceMatcher
 from typing import Any
 
@@ -86,7 +87,9 @@ def suggest_quantity(
 
 
 def _norm(text: str) -> str:
-    return re.sub(r"[^a-z0-9 ]+", " ", text.lower())
+    """Lower case, accents dropped ("Lancôme" -> "lancome"), punctuation to spaces."""
+    plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    return re.sub(r"[^a-z0-9 ]+", " ", plain.lower())
 
 
 def title_similarity(supplier_title: str, supplier_brand: str, amazon_title: str) -> float:
@@ -211,6 +214,8 @@ def evaluate(market: MarketData, econ: DealEconomics, rules: Rules) -> tuple[str
         skip.append(f"{market.fba_offers} FBA offers (limit {s.max_fba_offers}).")
     if market.price_drop_pct_90 > s.max_price_drop_pct_90d:
         skip.append(f"Price is {market.price_drop_pct_90:.0f}% below its 90-day average (limit {s.max_price_drop_pct_90d:g}%).")
+    if market.monthly_sold is not None and market.monthly_sold < s.min_monthly_sales:
+        skip.append(f"About {market.monthly_sold} sales a month ({market.monthly_sold_source}); the minimum is {s.min_monthly_sales}.")
     if skip:
         return "skip", skip
 
@@ -249,7 +254,8 @@ def score_deal(market: MarketData, econ: DealEconomics, plan: QuantityPlan, rule
         "competition": 0.5 if market.fba_offers is None else _scale(
             float(market.fba_offers), float(rules.skip_rules.max_fba_offers), float(fm.fba_offers_best)
         ),
-        "stability": _scale(price_range, fm.price_range_pct_worst, fm.price_range_pct_best),
+        # no 90-day low (a Keepa Pro export has none): neutral, like an unknown offer count
+        "stability": 0.5 if market.price_low90 is None else _scale(price_range, fm.price_range_pct_worst, fm.price_range_pct_best),
     }
     points = {
         "margin": parts["margin"] * w.margin,

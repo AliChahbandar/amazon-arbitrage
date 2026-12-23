@@ -10,6 +10,7 @@ skip_rules:                       # a deal that trips one of these is marked "sk
   max_amazon_instock_pct_90d: 30.0  # Amazon itself in stock more than this share of the last 90 days
   max_fba_offers: 15
   max_price_drop_pct_90d: 15.0      # today's Buy Box vs the 90-day average
+  min_monthly_sales: 1              # skip when the listing shows fewer known sales a month (unknown is only flagged)
 
 flags:                            # flags warn, they do not skip
   fuzzy_match_threshold: 0.45       # title similarity below this (0-1) raises "fuzzy match"

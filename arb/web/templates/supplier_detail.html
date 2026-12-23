@@ -64,6 +64,27 @@
       {% endif %}
       {% if deals %}<p class="small" style="margin-top:10px">Best deals from this supplier: {% for d in deals[:4] %}{{ d.title[:40] }} (<span class="{{ 'pos' if d.net_profit > 0 else 'neg' }}">{{ d.net_profit|money }}</span>){% if not loop.last %}, {% endif %}{% endfor %}. <a href="/?status=all&amp;supplier={{ s.id }}">See all</a></p>{% endif %}
     </div>
+
+    {% if item_count %}
+    <div class="panel" id="keepa">
+      <h3>Amazon data from Keepa</h3>
+      <p class="small muted">Keepa Pro has no connection for apps, so this step happens on keepa.com: open <strong>Data &rsaquo; Product Viewer</strong>, choose the <strong>UPC / EAN / GTIN</strong> tab, paste one part below and press <strong>Load List</strong>. Then <strong>Export &rsaquo; All active columns &rsaquo; Excel</strong> and upload the file here. Each part uses some of the Keepa quota shown at the top right of Keepa.</p>
+      <p class="small">Barcodes to paste ({{ keepa_parts|length }} part{{ 's' if keepa_parts|length != 1 }} of up to 5,000):
+        {% for n, first, last in keepa_parts %}<a href="/suppliers/{{ s.id }}/keepa-barcodes/{{ n }}.txt">part {{ n }}</a> <span class="muted">({{ "{:,}".format(first) }}&ndash;{{ "{:,}".format(last) }})</span>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+      <form class="row" method="post" action="/keepa/upload" enctype="multipart/form-data">
+        <input type="hidden" name="csrf_token" value="{{ csrf }}">
+        <input type="hidden" name="back" value="/suppliers/{{ s.id }}#keepa">
+        <div class="field" style="margin:0"><label for="keepa-file">Keepa export (.xlsx)</label><input id="keepa-file" type="file" name="file" accept=".xlsx" required></div>
+        <button class="btn">Upload Keepa export</button>
+      </form>
+      {% if keepa_exports %}
+      <table class="breakdown" style="margin-top:10px"><thead><tr><th>Keepa exports on file (all suppliers)</th><th class="r">Size</th></tr></thead><tbody>
+      {% for e in keepa_exports %}<tr><th scope="row">{{ e.name }}<div class="deal-meta">{{ e.saved|nicedate }}</div></th><td class="r num">{{ "%.1f"|format(e.size_mb) }} MB</td></tr>{% endfor %}
+      </tbody></table>
+      <p class="small muted" style="margin-top:6px">Every export on file is used in the next run. A newer export replaces an older one for the same listing.</p>
+      {% endif %}
+    </div>
+    {% endif %}
   </div>
 
   <div>

@@ -43,7 +43,7 @@ conservative option (higher costs, stricter filters). Dated 2026-11-26.
 | 24 | Monthly minimums, monthly fees and setup fees are spread per unit at the assumed volume (300 a month, setup over 12 months). | A $0.55 rate with a $300 minimum is really $1.00 a unit at 300 units. |
 | 25 | A center whose unit minimum is above our volume is shown but never picked as "cheapest". | Dollan, McKenzie and Heroic need 400 to 1,000 units a month. |
 | 26 | AMZ Prep's "$0.40" is marked a floor price and never picked as cheapest. | Its page says "starting at" for qualifying volume, with most extras quoted. |
-| 27 | Five centers come from a directory, not their own page, and are labelled "directory rates". | Their pages were JavaScript-only, blocked or not found. Three more are listed as quote-only. |
+| 27 | Every priced center is read from its own site (re-checked 2026-12-01; JavaScript-only pages in a real browser). Delaware Prep & Fulfillment and Prep Ninjas moved to quote-only. | Neither has a site of its own, and directories now say both quote per account, so the directory figures could not be confirmed. Any center read from a directory is still labelled "directory rates". |
 | 28 | State sales tax uses base state rates only. | Local rates vary by address; base rate is enough to compare states. |
 
 ## Matching, filters and scoring
@@ -95,7 +95,7 @@ conservative option (higher costs, stricter filters). Dated 2026-11-26.
 | 56 | Built a generic permitted-feed adapter (CSV/JSON URL, robots.txt check, rate limit), off until a URL is configured. | No retailer or wholesaler offers an open deals API; feeds are how approved accounts get data. |
 | 57 | SP-API is called with plain HTTPS (Login with Amazon token, no extra SDK) and is off. | Fewer dependencies; request signing has not been required since 2023. |
 | 58 | Sample data uses real brand and product names with invented ASINs, UPCs, prices and costs, labelled SAMPLE everywhere. | Realistic screens without presenting anything as a real offer. |
-| 59 | The first run with a Keepa key removes sample suppliers and deals. | Sample and real numbers must never mix. |
+| 59 | Sample data is shown only when `ARB_FORCE_MOCK=true`. With no Keepa key the app shows no deals and says why; the dashboard removes leftover sample suppliers and deals when it starts. | Ali is using the app for real decisions: an invented price on screen (a $44 detergent that sells for $18) is worse than an empty page. |
 
 ## App and repository
 

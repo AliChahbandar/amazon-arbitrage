@@ -22,10 +22,11 @@
 
 <div class="tabsrow">
   <nav class="tabs" aria-label="Deal status">
-    <a href="{{ qs({'status': 'pass'}) }}" aria-current="{{ 'true' if state.status == 'pass' else 'false' }}">Pass<span class="n">{{ state.counts.pass }}</span></a>
-    <a href="{{ qs({'status': 'fail'}) }}" aria-current="{{ 'true' if state.status == 'fail' else 'false' }}">Fail<span class="n">{{ state.counts.fail }}</span></a>
-    <a href="{{ qs({'status': 'skip'}) }}" aria-current="{{ 'true' if state.status == 'skip' else 'false' }}">Skipped<span class="n">{{ state.counts.skip }}</span></a>
-    <a href="{{ qs({'status': 'all'}) }}" aria-current="{{ 'true' if state.status == 'all' else 'false' }}">All<span class="n">{{ state.counts.all }}</span></a>
+    <a href="{{ qs({'status': 'pass', 'review': '' if state.review == 'watching' else state.review}) }}" aria-current="{{ 'true' if state.status == 'pass' and state.review != 'watching' else 'false' }}">Pass<span class="n">{{ state.counts.pass }}</span></a>
+    <a href="{{ qs({'status': 'fail', 'review': '' if state.review == 'watching' else state.review}) }}" aria-current="{{ 'true' if state.status == 'fail' and state.review != 'watching' else 'false' }}">Fail<span class="n">{{ state.counts.fail }}</span></a>
+    <a href="{{ qs({'status': 'skip', 'review': '' if state.review == 'watching' else state.review}) }}" aria-current="{{ 'true' if state.status == 'skip' and state.review != 'watching' else 'false' }}">Skipped<span class="n">{{ state.counts.skip }}</span></a>
+    <a href="{{ qs({'status': 'all', 'review': '' if state.review == 'watching' else state.review}) }}" aria-current="{{ 'true' if state.status == 'all' and state.review != 'watching' else 'false' }}">All<span class="n">{{ state.counts.all }}</span></a>
+    {% if state.counts.watching %}<a href="{{ qs({'status': 'pass', 'review': 'watching'}) }}" aria-current="{{ 'true' if state.review == 'watching' else 'false' }}">Watching<span class="n">{{ state.counts.watching }}</span></a>{% endif %}
   </nav>
   <form class="filters" method="get" action="/" data-autosubmit>
     <input type="hidden" name="status" value="{{ state.status }}">
@@ -39,7 +40,7 @@
       <summary>More filters{% if more_on %} (on){% endif %}</summary>
       <div class="more-body">
         <label>Review
-          <select name="review"><option value="">Any</option>{% for k, label in [('new', 'Not reviewed'), ('approved', 'Approved'), ('watching', 'Watching'), ('rejected', 'Rejected')] %}<option value="{{ k }}" {{ 'selected' if state.review == k }}>{{ label }}</option>{% endfor %}</select></label>
+          <select name="review"><option value="">All but rejected</option>{% for k, label in [('new', 'Not reviewed'), ('approved', 'Approved'), ('watching', 'Watching'), ('rejected', 'Rejected'), ('any', 'Everything, rejected too')] %}<option value="{{ k }}" {{ 'selected' if state.review == k }}>{{ label }}</option>{% endfor %}</select></label>
         <label>Hide minimum orders over
           <select name="spend">
             <option value="off" {{ 'selected' if not state.spend_limit }}>No limit</option>
@@ -105,7 +106,7 @@
     <tr class="detail-row" id="row-{{ d.id }}" hidden><td colspan="8" id="cell-{{ d.id }}"><span class="spinner" style="display:inline-block" aria-hidden="true"></span> Loading</td></tr>
   {% else %}
     <tr><td colspan="8"><div class="empty"><strong>No deals match these filters.</strong>
-      {% if state.counts.all == 0 %}Import a supplier price list under <a href="/suppliers">Suppliers</a>, then run the deal finder.{% else %}<a href="/?status={{ state.status }}">Clear the filters</a>, or look under another tab.{% endif %}</div></td></tr>
+      {% if state.counts.all == 0 and no_market_data %}Upload a Keepa Product Viewer export on a supplier's page under <a href="/suppliers">Suppliers</a>, so the deal finder has real Amazon prices.{% elif state.counts.all == 0 %}Import a supplier price list under <a href="/suppliers">Suppliers</a>, then run the deal finder.{% else %}<a href="/?status={{ state.status }}">Clear the filters</a>, or look under another tab.{% endif %}</div></td></tr>
   {% endfor %}
   </tbody>
 </table>

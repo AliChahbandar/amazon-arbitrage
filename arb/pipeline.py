@@ -6,6 +6,7 @@ problems are collected on the Run record.
 from __future__ import annotations
 
 import datetime as dt
+import re
 import logging
 from pathlib import Path
 from typing import Any
@@ -67,10 +68,13 @@ def misses_season(category: dict[str, Any], today: dt.date, arrival: dt.date) ->
     return in_season and arrival > cutoff
 
 
-def analyze(item: ItemInput, product: dict[str, Any], cfg: Config, today: dt.date | None = None) -> DealResult:
-    """Full analysis of one supplier item against one Amazon listing."""
+_NOT_FOR_SALE = re.compile(r"\b(?:testers?|samples?|complimentary|not for (?:re)?sale)\b", re.I)
+
+
+def analyze(item: ItemInput, product: dict[str, Any] | MarketData, cfg: Config, today: dt.date | None = None) -> DealResult:
+    """Full analysis of one supplier item against one Amazon listing (a raw Keepa product or ready MarketData)."""
     today = today or dt.date.today()
-    market = from_keepa(product, cfg)
+    market = product if isinstance(product, MarketData) else from_keepa(product, cfg)
     if not market.price_avg90 or market.price_avg90 <= 0:
         raise ValueError(f"no price history for {market.asin or item.code}")
 
@@ -105,6 +109,11 @@ def analyze(item: ItemInput, product: dict[str, Any], cfg: Config, today: dt.dat
         market, pack, econ, plan, cfg, supplier_title=item.title, supplier_brand=item.brand, today=today, arrival=arrival,
     )
     status, reasons = evaluate(market, econ, cfg.rules)
+    not_for_sale = _NOT_FOR_SALE.search(f"{item.title} {market.title}")
+    if not_for_sale:
+        reasons = [f"'{not_for_sale.group(0)}' in the title: Amazon does not allow testers, samples or "
+                   f"not-for-resale items to be sold as new."] + (reasons if status == "skip" else [])
+        status = "skip"
     score, parts = score_deal(market, econ, plan, cfg.rules)
     return DealResult(
         item=item, market=market, pack=pack, econ=econ, plan=plan, flags=flags, status=status, reasons=reasons,
@@ -112,6 +121,23 @@ def analyze(item: ItemInput, product: dict[str, Any], cfg: Config, today: dt.dat
         min_order_cost=round(plan.min_order_units * econ.base.landed_cost, 2), arrival=arrival,
         effective_monthly_sold=monthly,
     )
+
+
+def analyze_best(item: ItemInput, found: Any, cfg: Config, today: dt.date | None = None) -> DealResult:
+    """One barcode can match several Amazon listings (a single and its multipacks, or a duplicate listing).
+    Analyse each and keep the best: a passing deal first, then the highest score."""
+    if not isinstance(found, list):
+        return analyze(item, found, cfg, today)
+    results: list[DealResult] = []
+    problems: list[str] = []
+    for product in found:
+        try:
+            results.append(analyze(item, product, cfg, today))
+        except Exception as exc:
+            problems.append(str(exc))
+    if not results:
+        raise ValueError("; ".join(dict.fromkeys(problems))[:300] or "no usable Amazon listing")
+    return max(results, key=lambda r: (r.status == "pass", r.score))
 
 
 def quick_check(
@@ -127,7 +153,7 @@ def quick_check(
         return None
     item = ItemInput(code=code, each_cost=cost, case_pack=case_pack, moq_units=moq_units, pack_qty=pack_qty,
                      supplier_name="Quick check", is_sample=source.is_mock)
-    return analyze(item, found[code], cfg, today)
+    return analyze_best(item, found[code], cfg, today)
 
 
 def _apply(deal: Deal, result: DealResult, run_id: int | None) -> None:
@@ -223,7 +249,7 @@ def run_pipeline(
             if product is None:
                 not_found += 1
                 continue
-            result = analyze(_item_input(item, supplier, supplier.is_sample or source.is_mock), product, cfg, today)
+            result = analyze_best(_item_input(item, supplier, supplier.is_sample or source.is_mock), product, cfg, today)
             deal = existing.get(key)
             if deal is None:
                 deal = Deal(supplier_id=supplier.id, code=item.code)
@@ -249,7 +275,7 @@ def run_pipeline(
             if product is None:
                 continue
             try:
-                _apply(deal, analyze(_item_input(item, supplier, False), product, cfg, today), run.id)
+                _apply(deal, analyze_best(_item_input(item, supplier, False), product, cfg, today), run.id)
             except Exception as exc:
                 errors.append(f"{supplier.name} / {item.code} (offers): {exc}")
 
@@ -333,12 +359,18 @@ def ensure_sample_data(session: Session) -> bool:
 
 
 def clear_sample_data(session: Session) -> int:
-    """Remove sample suppliers, their items and their deals."""
+    """Remove sample suppliers (with their items, deals, notes, price lists and emails), every sample deal,
+    and the runs that only ever analysed sample data."""
+    from .sources.mock import MockSource
+
     removed = 0
     for supplier in session.scalars(select(Supplier).where(Supplier.is_sample.is_(True))).all():
         session.execute(delete(Deal).where(Deal.supplier_id == supplier.id))
         session.execute(delete(SupplierItem).where(SupplierItem.supplier_id == supplier.id))
-        session.delete(supplier)
+        session.delete(supplier)   # notes, price lists and emails go with it (cascade)
         removed += 1
     session.execute(delete(Deal).where(Deal.is_sample.is_(True)))
+    session.flush()
+    still_used = select(Deal.run_id).where(Deal.run_id.is_not(None))
+    session.execute(delete(Run).where(Run.source == MockSource.name, Run.id.not_in(still_used)))
     return removed

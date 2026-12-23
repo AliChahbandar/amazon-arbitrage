@@ -114,10 +114,26 @@ def price_band_index(price: float, fees: dict[str, Any]) -> int:
 
 
 # ------------------------------------------------------------ rate cards
+# Resolved derived cards, keyed by the identity of the card and fee table they came from. A run looks a card up
+# tens of thousands of times; rebuilding it each time was most of a 13-minute run.
+_RESOLVED: dict[tuple[int, int], tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = {}
+
+
 def _resolve_card(card: dict[str, Any], fees: dict[str, Any]) -> dict[str, Any]:
-    """Turn a `derived_from` + `uplift` card into a full card."""
+    """Turn a `derived_from` + `uplift` card into a full card. Callers must not change the result."""
     if "derived_from" not in card:
         return card
+    cached = _RESOLVED.get((id(card), id(fees)))
+    if cached is not None and cached[0] is card and cached[1] is fees:
+        return cached[2]
+    if len(_RESOLVED) > 64:
+        _RESOLVED.clear()
+    out = _build_card(card, fees)
+    _RESOLVED[(id(card), id(fees))] = (card, fees, out)
+    return out
+
+
+def _build_card(card: dict[str, Any], fees: dict[str, Any]) -> dict[str, Any]:
     base = next(c for c in fees["fulfillment_rate_cards"] if c["id"] == card["derived_from"])
     out = copy.deepcopy(base)
     out.update({k: v for k, v in card.items() if k not in {"derived_from", "uplift"}})

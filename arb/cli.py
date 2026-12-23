@@ -25,8 +25,16 @@ def _money(value: float) -> str:
 def _mode_banner() -> None:
     from .settings import get_env
 
-    if get_env().mock_mode:
-        typer.secho("MOCK MODE: no KEEPA_API_KEY in .env. Using built-in SAMPLE data, not real offers.", fg=typer.colors.YELLOW)
+    env = get_env()
+    if env.mock_mode:
+        typer.secho("SAMPLE DATA: ARB_FORCE_MOCK=true in .env. Every product and price is invented.", fg=typer.colors.YELLOW)
+    elif not env.has_market_data:
+        typer.secho("NO AMAZON DATA: no Keepa export in data/uploads/keepa/ and no KEEPA_API_KEY, so nothing can be priced.", fg=typer.colors.YELLOW)
+
+
+def _no_market_data(exc: Exception) -> None:
+    typer.secho(str(exc), fg=typer.colors.RED)
+    raise typer.Exit(1)
 
 
 @app.command()
@@ -41,6 +49,7 @@ def run(
     from .models import Deal
     from .pipeline import ensure_sample_data, run_pipeline
     from .settings import get_env
+    from .sources.base import NoMarketData
     from sqlalchemy import select
 
     _mode_banner()
@@ -49,7 +58,10 @@ def run(
     with session_scope() as session:
         if get_env().mock_mode and ensure_sample_data(session):
             typer.echo("Loaded sample suppliers, price lists and watchlist.")
-        result = run_pipeline(session, cfg, username="cli")
+        try:
+            result = run_pipeline(session, cfg, username="cli")
+        except NoMarketData as exc:
+            _no_market_data(exc)
         typer.echo(
             f"\nRun {result.id} ({result.source}): {result.items_total} supplier items, {result.deals_total} deals, "
             f"{result.deals_pass} pass, {result.not_found} not found on Amazon, {len(result.errors)} problems."
@@ -117,7 +129,12 @@ def check(
     from .pipeline import quick_check
 
     _mode_banner()
-    result = quick_check(code, cost, load_config(), case_pack=case_pack, moq_units=moq)
+    from .sources.base import NoMarketData
+
+    try:
+        result = quick_check(code, cost, load_config(), case_pack=case_pack, moq_units=moq)
+    except NoMarketData as exc:
+        _no_market_data(exc)
     if result is None:
         typer.secho(f"{code}: not found.", fg=typer.colors.RED)
         raise typer.Exit(1)
@@ -228,7 +245,12 @@ def doctor():
     from .paths import ROOT
 
     line((ROOT / ".env").exists() or None, ".env file present" if (ROOT / ".env").exists() else ".env missing: copy .env.example to .env")
-    line(True if not env.mock_mode else None, "Keepa key set: live data" if not env.mock_mode else "No KEEPA_API_KEY: running in MOCK MODE on sample data")
+    if env.mock_mode:
+        line(None, "ARB_FORCE_MOCK=true: showing invented SAMPLE data")
+    elif env.keepa_api_key:
+        line(True, "Keepa key set: live data")
+    else:
+        line(None, "No KEEPA_API_KEY: no Amazon prices, so no deals")
     line(True if env.spapi_enabled else None, "SP-API enabled" if env.spapi_enabled else "SP-API off (fine until the seller account is live)")
     line(bool(env.session_secret) or None, "SESSION_SECRET set" if env.session_secret else "SESSION_SECRET missing: `./run serve` will create one in .env")
     line(bool(env.user1_name and env.user1_password) or None, f"Login account 1: {env.user1_name or 'not set'}")
@@ -321,7 +343,7 @@ def serve(
 
 @app.command("clear-sample")
 def clear_sample():
-    """Remove the sample suppliers and deals (done automatically on the first run with a Keepa key)."""
+    """Remove the sample suppliers and deals (the dashboard also does this when it starts)."""
     from .db import init_db, session_scope
     from .pipeline import clear_sample_data
 

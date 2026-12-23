@@ -10,6 +10,7 @@ skip_rules:                       # a deal that trips one of these is marked "sk
   max_amazon_instock_pct_90d: 30.0  # Amazon itself in stock more than this share of the last 90 days
   max_fba_offers: 15
   max_price_drop_pct_90d: 15.0      # today's Buy Box vs the 90-day average
+  min_monthly_sales: 1              # skip when the listing shows fewer known sales a month (unknown is only flagged)
 
 flags:                            # flags warn, they do not skip
   fuzzy_match_threshold: 0.45       # title similarity below this (0-1) raises "fuzzy match"
@@ -56,6 +57,45 @@ flags:                            # flags warn, they do not skip
     - L'Oreal
     - Cetaphil
     - CeraVe
+    # Designer fragrance and prestige beauty: usually restricted for new sellers
+    - Carolina Herrera
+    - Rabanne
+    - Paco Rabanne
+    - Mugler
+    - Thierry Mugler
+    - Jean Paul Gaultier
+    - Armani
+    - Armani Beauty
+    - Giorgio Armani
+    - Viktor&Rolf
+    - Viktor & Rolf
+    - Gucci
+    - Versace
+    - Dolce&Gabbana
+    - Dolce & Gabbana
+    - Calvin Klein
+    - La Prairie
+    - Marc Jacobs
+    - Prada
+    - Yves Saint Laurent
+    - YSL
+    - Lancome
+    - Chanel
+    - Dior
+    - Tom Ford
+    - Burberry
+    - Hugo Boss
+    - Valentino
+    - Givenchy
+    - Estee Lauder
+    - Clinique
+    - Maybelline
+    - NYX Professional Makeup
+    - Elizabeth Arden
+    - Ralph Lauren
+    - Azzaro
+    - Kenzo
+    - Creed
     # Major toy brands
     - LEGO
     - Hasbro

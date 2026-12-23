@@ -88,3 +88,29 @@ def test_supplier_multipack_against_single_listing_is_flagged():
 def test_explicit_supplier_pack_quantity_wins():
     r = resolve_pack("SOAP BARS", "Acme Soap Bar 4 oz (Pack of 6)", supplier_pack_qty=3)
     assert r.multiplier == 2.0
+
+
+def test_one_item_supplier_against_a_box_of_pieces():
+    from arb.packsize import resolve_pack
+
+    box = resolve_pack("Cococare Cocoa Butter Lip Balm 0.15 oz", "Cococare Cocoa Butter Lip Balm 0.15oz (24 Pieces)",
+                       keepa_number_of_items=24, supplier_pack_qty=1)
+    assert box.multiplier == 24 and box.ambiguous and "box of 24" in box.reason
+    same = resolve_pack("Personna Hair Shaper Blades 60 Count", "Personna Hair Shaper Blades, 60 Count",
+                        keepa_number_of_items=60, supplier_pack_qty=1)
+    assert same.multiplier == 1                              # both sides say 60 count: the same item
+
+
+def test_pieces_in_the_title_alone_is_priced_as_a_box():
+    from arb.packsize import resolve_pack
+
+    box = resolve_pack("Cococare Cocoa Butter Lip Balm 0.15 oz", "Cococare Cocoa Butter Lip Balm 0.15oz (24 Pieces)",
+                       keepa_number_of_items=1, supplier_pack_qty=1)
+    assert box.multiplier == 24 and box.ambiguous
+
+
+def test_a_counter_display_counts_every_unit():
+    from arb.packsize import parse_pack_qty
+
+    assert parse_pack_qty("Vaseline Lip Therapy Original Mini Counter Display 2-Packs (12 Jars)") == (12, "pack")
+    assert parse_pack_qty("Dial Soap 4 oz, 2-Pack (6 bars)") == (2, "pack")     # no display: first stated pack wins

@@ -1,0 +1,22 @@
+# Column mapping for Qogita's "Filtered Catalog Download" (.xlsx), built from the real file of 2026-12-21.
+# The sheet has four title lines (name, "Catalog As Of", disclaimer, filters) above the headers.
+supplier: Qogita
+sheet: Catalog
+header_row: 4        # headers are on the fifth line
+columns:
+  upc: GTIN                                   # 13 digits, leading zeros kept
+  asin: null
+  title: Name
+  brand: Brand
+  case_pack: Unit                             # units you must buy together (1, 6, 12, 24...)
+  case_cost: null
+  unit_cost: "$ Lowest Price inc. shipping"   # price of ONE unit, shipping included
+  moq: null                                   # no per-item minimum; Qogita has an order minimum (MOV) instead
+  pack_qty: null
+moq_unit: cases      # with no MOQ column, the minimum becomes one "Unit" lot
+pack_qty_default: 1  # each line is ONE retail item (one barcode). "Pack of 12" in a Qogita title is the lot,
+                     # e.g. Ivory bar soap "Pack of 18" at $2.66 is $2.66 per bar, bought 18 at a time.
+notes: >
+  Prices are per unit: e.g. HASK sachets show $2.05 with Unit 24, which only makes sense per sachet.
+  Confirm once in a Qogita cart that one Unit-24 line adds 24 pieces. Prices are the lowest offer at
+  download time; Qogita says final prices are set at checkout. Most rows are pre-orders (2 to 4 weeks).

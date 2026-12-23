@@ -57,7 +57,7 @@
     <div class="panel">
       <h3>Data sources</h3>
       <dl class="kv">
-        <dt>Market data</dt><dd>{% if mock_mode %}<span class="chip chip-warn">sample data</span> No Keepa key in <code>.env</code>.{% else %}<span class="chip chip-ok">Keepa</span> live data.{% endif %}</dd>
+        <dt>Market data</dt><dd>{% if mock_mode %}<span class="chip chip-warn">sample data</span> <code>ARB_FORCE_MOCK=true</code> in <code>.env</code>.{% elif no_market_data %}<span class="chip chip-warn">none</span> No Keepa export and no Keepa key, so no prices or deals.{% elif source_status.source == 'keepa_export' %}<span class="chip chip-ok">Keepa Pro exports</span> {{ source_status.note }}{% else %}<span class="chip chip-ok">Keepa API</span> live data.{% endif %}</dd>
         <dt>Amazon SP-API</dt><dd>{% if env.spapi_enabled %}<span class="chip chip-ok">on</span>{% else %}<span class="chip">off</span> Turn on once the seller account is live (<code>docs/SPAPI_SETUP.md</code>).{% endif %}</dd>
         <dt>Email sending</dt><dd>{% if env.smtp_configured %}<span class="chip chip-ok">ready</span> from {{ env.smtp_from_email }}{% else %}<span class="chip">not set up</span> Drafts can still be copied and sent by hand.{% endif %}</dd>
         <dt>Cookies</dt><dd>{% if env.https_only %}Secure (HTTPS only){% else %}Local mode. Set <code>HTTPS_ONLY=true</code> when hosted.{% endif %}</dd>

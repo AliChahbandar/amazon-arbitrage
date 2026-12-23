@@ -14,4 +14,5 @@ columns:
   moq: MOQ
   pack_qty: null         # retail units inside one supplier unit, if the supplier sells multi-packs
 moq_unit: cases          # is the MOQ column in cases or in units?
+pack_qty_default: null   # retail items per line when there is no pack column (1 = every line is one item)
 notes: ""

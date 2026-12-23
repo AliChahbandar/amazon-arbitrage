@@ -46,6 +46,9 @@ class ColumnMapping(BaseModel):
     header_row: int = 0
     columns: dict[str, str | None] = {}
     moq_unit: str = "cases"          # cases | units
+    # Retail items in one priced line when the file has no pack column. 1 = every line is one retail item,
+    # so "Pack of 12" in a title is read as the lot size, not as 12 items for the price (true for Qogita).
+    pack_qty_default: int | None = None
     notes: str = ""
 
     def column(self, field: str) -> str | None:
@@ -199,7 +202,7 @@ def parse_price_list(path: Path, mapping: ColumnMapping | None = None) -> Import
                     case_pack=case_pack,
                     case_cost=case_cost,
                     each_cost=round(unit, 4),
-                    pack_qty=parse_int(cell("pack_qty")),
+                    pack_qty=parse_int(cell("pack_qty")) or mapping.pack_qty_default,
                     moq_units=max(moq_units, 1),
                 )
             )

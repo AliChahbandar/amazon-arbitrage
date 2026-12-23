@@ -28,6 +28,9 @@ class SkipRules(BaseModel):
     max_amazon_instock_pct_90d: float = Field(30.0, ge=0, le=100)
     max_fba_offers: int = Field(15, ge=1, le=500)
     max_price_drop_pct_90d: float = Field(15.0, ge=0, le=100)
+    # Skip a listing with fewer known sales a month than this. 1 = skip only when there is evidence of no
+    # sale at all in 30 days. An unknown sales rate is a warning flag, not a skip.
+    min_monthly_sales: int = Field(1, ge=0, le=100000)
 
 
 class FlagRules(BaseModel):

@@ -209,12 +209,49 @@ def test_supplier_crm_flow_and_draft_is_not_sent(signed_in):
         assert [n.username for n in supplier.notes_log] == ["ali"]
 
 
+def test_keepa_barcodes_download_and_export_upload(signed_in, tmp_path):
+    from sqlalchemy import select
+
+    from arb.db import session_scope
+    from arb.models import Supplier, SupplierItem
+    from arb.paths import keepa_export_files
+    from tests.test_keepa_export import SINGLE, write_export
+
+    with session_scope() as session:
+        supplier = session.scalars(select(Supplier).join(SupplierItem).limit(1)).first()
+        codes = session.scalars(select(SupplierItem.code).where(SupplierItem.supplier_id == supplier.id).order_by(SupplierItem.id)).all()
+        supplier_url = f"/suppliers/{supplier.id}"
+    page = signed_in.get(supplier_url).text
+    assert "Amazon data from Keepa" in page and f"{supplier_url}/keepa-barcodes/1.txt" in page
+    part = signed_in.get(f"{supplier_url}/keepa-barcodes/1.txt")
+    assert part.status_code == 200 and part.text.split() == list(dict.fromkeys(codes))[:5000]
+    assert "attachment" in part.headers["content-disposition"]
+    assert signed_in.get(f"{supplier_url}/keepa-barcodes/99.txt").status_code == 404
+
+    csrf = token(signed_in, supplier_url)
+    before = set(keepa_export_files())
+    try:
+        good = write_export(tmp_path / "KeepaExport-web.xlsx", [SINGLE])
+        with open(good, "rb") as fh:
+            done = signed_in.post("/keepa/upload", data={"csrf_token": csrf, "back": f"{supplier_url}#keepa"},
+                                  files={"file": ("KeepaExport-web.xlsx", fh)})
+        assert "Keepa export saved: 1 Amazon listings" in done.text and "KeepaExport-web.xlsx" in done.text
+        bad = write_export(tmp_path / "notkeepa.xlsx", [SINGLE], header=["Locale", "ASIN"])
+        with open(bad, "rb") as fh:
+            refused = signed_in.post("/keepa/upload", data={"csrf_token": csrf}, files={"file": ("notkeepa.xlsx", fh)})
+        assert "not a Keepa Product Viewer export" in refused.text
+        assert len(set(keepa_export_files()) - before) == 1          # the refused file was not kept
+    finally:
+        for path in set(keepa_export_files()) - before:
+            path.unlink()
+
+
 def test_settings_validation_rejects_bad_weights(signed_in, session_dirs):
     before = (session_dirs["config"] / "rules.yaml").read_text()
     csrf = token(signed_in, "/settings")
     form = {"thresholds.min_net_profit": "2", "thresholds.min_roi_pct": "30", "thresholds.min_margin_pct": "15",
             "skip_rules.max_amazon_instock_pct_90d": "30", "skip_rules.max_fba_offers": "15", "skip_rules.max_price_drop_pct_90d": "15",
-            "buy_quantity.weeks_of_stock_min": "6", "buy_quantity.weeks_of_stock_max": "8", "spend_filter.max_min_order_cost": "3000",
+            "skip_rules.min_monthly_sales": "1", "buy_quantity.weeks_of_stock_min": "6", "buy_quantity.weeks_of_stock_max": "8", "spend_filter.max_min_order_cost": "3000",
             "planner.max_weeks_of_stock": "26", "planner.concentration_warning_pct": "50", "weight_margin": "90", "weight_roi": "30",
             "weight_velocity": "15", "weight_competition": "12.5", "weight_stability": "12.5", "csrf_token": csrf}
     response = signed_in.post("/settings/rules", data=form)
@@ -226,3 +263,26 @@ def test_logout(signed_in):
     csrf = token(signed_in, "/")
     assert signed_in.post("/logout", data={"csrf_token": csrf}, follow_redirects=False).headers["location"] == "/login"
     assert signed_in.get("/", follow_redirects=False).status_code == 303
+
+
+def test_rejected_deals_leave_the_list_and_watching_has_a_tab(signed_in):
+    from markupsafe import escape
+
+    from arb.db import session_scope
+    from arb.models import Deal
+    from sqlalchemy import select
+
+    with session_scope() as s:
+        every = s.scalars(select(Deal)).all()
+        prefixes = [d.title[:30] for d in every]
+        passing = [d for d in every if d.status == "pass" and prefixes.count(d.title[:30]) == 1]
+        assert len(passing) >= 2
+        keep, drop = passing[0], passing[1]
+        keep.review_status, drop.review_status = "watching", "rejected"
+        keep_title, drop_title = str(escape(keep.title[:30])), str(escape(drop.title[:30]))
+    page = signed_in.get("/?status=pass&spend=off").text
+    assert keep_title in page and drop_title not in page and ">Watching<" in page
+    assert drop_title in signed_in.get("/?status=pass&spend=off&review=rejected").text
+    assert drop_title in signed_in.get("/?status=pass&spend=off&review=any").text
+    watching = signed_in.get("/?status=pass&spend=off&review=watching").text
+    assert keep_title in watching and drop_title not in watching

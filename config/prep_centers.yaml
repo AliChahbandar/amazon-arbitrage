@@ -5,9 +5,16 @@
 #
 # unit_tiers: [{min_units, price}] by units per month. wholesale = case-packed, same-SKU inventory.
 # online_arbitrage = mixed retail purchases. null means "not published / ask for a quote".
+#
+# 2026-12-01: every center below was re-read from its own site (two JavaScript-only sites in a real browser).
+# UPS Ground quotes for one 30 lb box (18x14x12 in, business address, no UPS account, fuel surcharge
+# included), taken from ups.com on 2026-12-01, are in the notes so freight distance can be compared:
+#   from Easton PA:       Helena MT $105.99 | Newark DE $34.83 | Hillsboro/Portland OR $105.99 | Brooklyn NY $39.00
+#   from Simi Valley CA:  Helena MT $60.46  | Newark DE $105.99 | Hillsboro/Portland OR $60.46 | Canoga Park CA $34.83
+#   from Indianapolis IN: Helena MT $77.74  | Newark DE $43.74 | Hillsboro/Portland OR $105.99 | Fountain Inn SC $43.74
 
 meta:
-  checked: 2026-11-26
+  checked: 2026-12-01
   note: "Amazon ended its own FBA prep and labeling on January 1, 2026, so one of these is required."
   state_sales_tax_note: "State base rates only. Applies to purchases shipped there only if we have no resale certificate."
 
@@ -17,29 +24,29 @@ prep_centers:
     city: Helena
     state: MT
     website: https://readysetprepnpack.com/
-    pricing_url: https://readysetprepnpack.com/
+    pricing_url: https://docs.google.com/document/d/1grNtIcSgHfjUszJEkji4TLBSRSirt1GkozqcpevQxUs/mobilebasic   # "Prep Pricing 2026", linked from its homepage
     source_type: own_site
-    checked: 2026-11-26
+    checked: 2026-12-01
     sales_tax_free_state: true
     state_sales_tax_pct: 0.0
     unit_tiers:
       wholesale: [{min_units: 0, price: 1.25}]
       online_arbitrage: [{min_units: 0, price: 1.25}]
-    includes: [receiving, FNSKU label, poly bag, bubble bag, label removal, hazmat]
+    includes: [receiving, inspection, label removal, poly bag, bubble bag, FNSKU label, shipment creation, hazmat]
     polybag_fee: 0.0
-    bubble_wrap_fee: 0.0
-    bundle_fee: 1.00              # $2.25 for a bundle of 2 including the $1.25 unit fee
+    bubble_wrap_fee: 0.0          # bubble bag included; extra bubble wrap $1.00 each
+    bundle_fee: 1.00              # $2.25 for a bundle of 2 including the $1.25 unit fee; $3.00 for 3-5 units
     sticker_removal_fee: 0.0
-    receiving_fee_per_unit: 0.0
+    receiving_fee_per_unit: 0.0   # only for units under 12 in and 5 lb; heavier or larger units pay $1-$20 each (notes)
     case_forwarding_per_box: null
-    storage: "First 30 days free, then $5-$20 per bin per month"
+    storage: "First 30 days free, then $5 or more per bin or pallet per month"
     storage_free_days: 30
     monthly_minimum_usd: 0.0
     monthly_minimum_units: 0
     monthly_fee: 0.0
     setup_fee: 60.0
-    box_fee: null
-    notes: "No monthly minimum (10 units minimum per shipment). $60 one-time registration. Montana is far from most suppliers, so inbound freight costs more and takes longer."
+    box_fee: null                 # new boxes XS $2.25, S $2.75, M $3.25, L $4.00, XL $4.25; free if it ships in the box it came in
+    notes: "Read from its 'Prep Pricing 2026' document (linked from the homepage) on 2026-12-01. Extra receiving fee by unit size and weight: none under 12 in and 5 lb; $1 a unit for 5-10 lb; $5 over 12 in and 11-19 lb; $10 for 12-24 in or 20-40 lb; $20 over 24 in or 40 lb (the homepage says no fee under 20 lb, so ask). Fragile or glass +$3 a unit. Minimum $15 or 10 units per shipment. Payment before shipping. Stock with no plan after 30 days becomes theirs and may be disposed of. May add $25+/month management fee at high volume. Montana is far from most suppliers (see the UPS quotes at the top of this file)."
 
   montana_prep_solutions:
     name: Montana Prep Solutions
@@ -48,7 +55,7 @@ prep_centers:
     website: https://www.montanaprepsolutions.com/
     pricing_url: https://www.montanaprepsolutions.com/pricing
     source_type: own_site
-    checked: 2026-11-26
+    checked: 2026-12-01
     sales_tax_free_state: true
     state_sales_tax_pct: 0.0
     unit_tiers:
@@ -64,10 +71,10 @@ prep_centers:
         - {min_units: 1501, price: 1.10}
         - {min_units: 5001, price: 0.90}
         - {min_units: 10001, price: 0.85}
-    includes: [receiving, inspection, label removal, FNSKU label, 14 days storage]
-    polybag_fee: 0.20
-    bubble_wrap_fee: 0.50
-    bundle_fee: 0.50
+    includes: [receiving, inspection, label removal, FNSKU and warning labels, 14 days storage]
+    polybag_fee: 0.20             # 3x6 to 12x18; larger bags $1.00
+    bubble_wrap_fee: 0.50         # bubble bag; bubble wrap large $1.00, extra large $1.50
+    bundle_fee: 0.50              # per bundle of up to 3 items, +$0.10 per item after 3
     sticker_removal_fee: 0.0
     receiving_fee_per_unit: 0.0
     case_forwarding_per_box: null
@@ -77,8 +84,8 @@ prep_centers:
     monthly_minimum_units: 0
     monthly_fee: 0.0
     setup_fee: 0.0
-    box_fee: 3.25
-    notes: "No setup fee, no minimum. The pricing page footer reads 2021, so confirm the rates are current."
+    box_fee: 3.25                 # new large box; extra large $3.50; reused boxes free
+    notes: "Re-read on 2026-12-01; prices unchanged (page footer still says 2021). Its FAQ says it is 'currently evaluating all requests for new accounts', so ask whether it is taking clients. No pallets or semi trucks. Billed twice a month, Net 30, 15% fee after 30 days. No street address published."
 
   urva_prep_center:
     name: Urva Prep Center
@@ -87,7 +94,7 @@ prep_centers:
     website: https://urvaprep.com/
     pricing_url: https://urvaprep.com/pricing
     source_type: own_site
-    checked: 2026-11-26
+    checked: 2026-12-01
     sales_tax_free_state: true
     state_sales_tax_pct: 0.0
     unit_tiers:
@@ -96,7 +103,7 @@ prep_centers:
     includes: [receiving, FNSKU label, poly bag]
     polybag_fee: 0.0
     bubble_wrap_fee: 0.35
-    bundle_fee: 0.25
+    bundle_fee: 0.25              # per additional unit
     sticker_removal_fee: null
     receiving_fee_per_unit: 0.0
     case_forwarding_per_box: null
@@ -106,8 +113,8 @@ prep_centers:
     monthly_minimum_units: 0
     monthly_fee: 0.0
     setup_fee: 0.0
-    box_fee: 2.50
-    notes: "Cheapest per unit for wholesale, but a $300 monthly minimum is billed on every account. Worth it above roughly 550 units a month. Close to NJ/NY/PA distributors."
+    box_fee: null                 # by size: small $1.00, medium $2.50, large $3.50, XL $4.25
+    notes: "Read from urvaprep.com/pricing on 2026-12-01 ('Prices current as of November 2026'). 301 Ruthar Drive, Newark, DE 19711. $300 monthly minimum on every account; no setup, software or receiving fees. Missing-inbound fee $0.50 a unit, oversize +$2.50. The site contradicts itself on poly bags (shrink wrap vs free poly bags). Cheaper than Ready Set from about 240 units a month; the full $0.55 rate from about 545. Close to NJ/NY/PA and Midwest distributors."
 
   dollan_prep_center:
     name: Dollan Prep Center
@@ -116,19 +123,21 @@ prep_centers:
     website: https://dollanprepcenter.com/
     pricing_url: https://dollanprepcenter.com/pricing/
     source_type: own_site
-    checked: 2026-11-26
+    checked: 2026-12-01
     sales_tax_free_state: true
     state_sales_tax_pct: 0.0
     unit_tiers:
-      wholesale: [{min_units: 0, price: 1.10}, {min_units: 500, price: 0.80}]
+      # Dollan prices per SHIPMENT, not per month: the lower rate applies when one shipment has 100+ units.
+      # The app's tiers are monthly, so this treats a month as one shipment.
+      wholesale: [{min_units: 0, price: 1.10}, {min_units: 100, price: 0.80}]
       online_arbitrage: [{min_units: 0, price: 1.45}, {min_units: 100, price: 1.10}]
-    includes: [receiving, visual inspection, FNSKU label, poly bag up to 10x6]
+    includes: [receiving, visual inspection, FNSKU label, poly bag up to 10x6, boxes and supplies]
     polybag_fee: 0.0
-    bubble_wrap_fee: 0.35
-    bundle_fee: 0.35              # bundle of 1-4 units is $1.15 flat for wholesale instead of $0.80 labeling
+    bubble_wrap_fee: 0.35         # small; medium $0.50, large $0.75
+    bundle_fee: 0.35              # a bundle of 1-4 is a flat $1.15 in place of the $0.80 labeling fee
     sticker_removal_fee: null
     receiving_fee_per_unit: 0.0
-    case_forwarding_per_box: 2.50
+    case_forwarding_per_box: 2.50 # small parcel; LTL $2.00
     storage: "$40 per pallet per month"
     storage_free_days: null
     monthly_minimum_usd: 0.0
@@ -136,7 +145,7 @@ prep_centers:
     monthly_fee: 48.0
     setup_fee: 0.0
     box_fee: 0.0
-    notes: "$48/month software membership (waived above 2,500 units/month) and a 400 units/month onboarding minimum. Wholesale rate needs 100+ units of one SKU per box. Supplies included."
+    notes: "Read from dollanprepcenter.com/pricing/ on 2026-12-01. 210 Executive Dr, Ste 7, Newark, DE 19702. Only takes sellers with 400+ units a month; $48/month software (waived above 2,500 units). Wholesale means 100+ units of one SKU in a box, or a freight order of 500+ units. Ships with Amazon's partnered carrier (UPS). Card payments +3%. Its older PDF price list says 'no minimum per month' and its homepage says labeling from $0.30; the pricing page is used here."
 
   mckenzie_services:
     name: McKenzie Services
@@ -145,7 +154,7 @@ prep_centers:
     website: https://mckenzieservices.com/
     pricing_url: https://mckenzieservices.com/wp/services-and-pricing/
     source_type: own_site
-    checked: 2026-11-26
+    checked: 2026-12-01
     sales_tax_free_state: true
     state_sales_tax_pct: 0.0
     unit_tiers:
@@ -157,7 +166,7 @@ prep_centers:
     bundle_fee: 0.55
     sticker_removal_fee: null
     receiving_fee_per_unit: 0.0
-    case_forwarding_per_box: 3.25
+    case_forwarding_per_box: 6.50 # carton receiving $3.25-$4.25 plus carton shipping $3.25-$4.25
     storage: "$1.73 per pallet per day; carts $15-$39 per month"
     storage_free_days: null
     monthly_minimum_usd: 0.0
@@ -165,7 +174,7 @@ prep_centers:
     monthly_fee: 0.0
     setup_fee: 60.0
     box_fee: null
-    notes: "Bronze plan: $0/month, $60 sign-up, 400 units/month minimum. Silver $100/month has no unit minimum. Online arbitrage only for 500+ units/month (quote)."
+    notes: "Re-read on 2026-12-01. 8220 NE Walker Rd, Hillsboro, OR 97124. Bronze plan: $0/month, $60 sign-up, 400 units/month minimum; Silver $100/month has no unit minimum. Wholesale rate needs 50+ units per SKU per order. Online arbitrage only from 500 units a month (quote). The homepage says 'as low as $1.10' but the price list says $1.30. Shipping to Amazon is billed through Seller Central."
 
   amz_prep:
     name: AMZ Prep
@@ -174,7 +183,7 @@ prep_centers:
     website: https://amzprep.com/
     pricing_url: https://amzprep.com/pricing/
     source_type: own_site
-    checked: 2026-11-26
+    checked: 2026-12-01
     sales_tax_free_state: false
     state_sales_tax_pct: 4.0
     unit_tiers:
@@ -195,16 +204,16 @@ prep_centers:
     monthly_fee: 0.0
     setup_fee: 0.0
     box_fee: null
-    notes: "'Starting at $0.40' for qualifying volume; most extras are quoted. 300 orders/month minimum (2,500 for arbitrage sellers). Treat $0.40 as a floor, not the price we would pay."
+    notes: "Read from amzprep.com/pricing on 2026-12-01 ('Rates verified November 2026'). $0.40 is a starting rate for qualifying volume; receiving, poly bags, bubble wrap, bundles, storage and its Middle Mile freight to Amazon are all quoted. Minimum 300 orders a month; online arbitrage needs 2,500 and is quoted. No setup fee; $0 Amazon placement fees on shipments sent on its Middle Mile trucks. US warehouses: 238 Bay Ridge Pkwy, Brooklyn NY 11209; 6100 E 58th Ave, Commerce City CO 80022; 8475 Canoga Ave, Canoga Park CA 91304; Southchase Blvd, Fountain Inn SC 29644. NY, CO, CA and SC all charge sales tax until we have a resale certificate."
 
   oregon_prep_center:
     name: Oregon Prep Center
     city: Portland
     state: OR
     website: https://oregonprepcenter.com/
-    pricing_url: https://fbaprepfinder.com/prep-centers/oregon-prep-center/
-    source_type: directory
-    checked: 2026-11-26
+    pricing_url: https://oregonprepcenter.com/pricing
+    source_type: own_site
+    checked: 2026-12-01
     sales_tax_free_state: true
     state_sales_tax_pct: 0.0
     unit_tiers:
@@ -218,30 +227,30 @@ prep_centers:
         - {min_units: 201, price: 1.40}
         - {min_units: 1000, price: 1.25}
         - {min_units: 2000, price: 1.05}
-    includes: [receiving, FNSKU label, standard poly bag]
-    polybag_fee: 0.0
-    bubble_wrap_fee: null
-    bundle_fee: 0.60
+    includes: [receiving, inspection, FNSKU label, poly bag]
+    polybag_fee: 0.0              # standard bag included; XL poly bag $0.80
+    bubble_wrap_fee: null         # $0.28 per cubic foot
+    bundle_fee: 0.60              # up to 6 items; up to 12 $1.55; up to 20 $2.50
     sticker_removal_fee: null
     receiving_fee_per_unit: 0.0
-    case_forwarding_per_box: null
-    storage: "First 7 days free, then $28 per cubic metre per month"
+    case_forwarding_per_box: null # forwarding priced per unit: $1.70 under 200 units, $1.40 at 500+
+    storage: "First 7 days free, then $28 per cubic metre per month (days 8-180), $37 after 180 days"
     storage_free_days: 7
     monthly_minimum_usd: 0.0
     monthly_minimum_units: 0
     monthly_fee: 0.0
     setup_fee: 50.0
-    box_fee: null
-    notes: "Rates relayed by fbaprepfinder.com (its own pricing page is JavaScript-only). $50 registration deposit, credited after 300 units ship in the first 3 months."
+    box_fee: null                 # small $3.00, medium $4.00, large $5.00, XL $7.50
+    notes: "Read from oregonprepcenter.com/pricing in a browser on 2026-12-01 (the page needs JavaScript). 2340 SE Gladstone Street, Portland, OR 97202. $50 registration deposit, credited if 300 units ship in the first 3 months. Also lists 'Wholesale as low as $0.40/unit' with no terms. Hazmat +$1.25, large items +$1.05, oversize (over 24 in) +$2.05. Pallet receiving $10."
 
   heroic_prep:
     name: Heroic Prep
     city: Merrimack
     state: NH
     website: https://heroicprep.com/
-    pricing_url: https://fbaprepfinder.com/prep-centers/heroic-prep/
-    source_type: directory
-    checked: 2026-11-26
+    pricing_url: https://heroicprep.com/services
+    source_type: own_site
+    checked: 2026-12-01
     sales_tax_free_state: true
     state_sales_tax_pct: 0.0
     unit_tiers:
@@ -253,126 +262,80 @@ prep_centers:
         - {min_units: 1000, price: 1.75}
         - {min_units: 2000, price: 1.50}
         - {min_units: 4000, price: 1.25}
-    includes: [receiving, inspection, FNSKU label, heat-sealed poly bag, sticker covering, outbound boxes, 14 days storage]
+    includes: [inspection, FNSKU label, heat-sealed poly bag, bubble wrap, sticker covering, outbound boxes, 14 days storage]
     polybag_fee: 0.0
-    bubble_wrap_fee: null
+    bubble_wrap_fee: 0.0
     bundle_fee: 1.75              # a bundle of up to 5 counts as 2 units
     sticker_removal_fee: 0.0
-    receiving_fee_per_unit: 0.0
+    receiving_fee_per_unit: null
     case_forwarding_per_box: null
-    storage: "14 days included"
+    storage: "14 days included; no long-term storage"
     storage_free_days: 14
     monthly_minimum_usd: 0.0
     monthly_minimum_units: 1000
     monthly_fee: 0.0
     setup_fee: 0.0
     box_fee: 0.0
-    notes: "Rates relayed by fbaprepfinder.com (own page blocked automated readers). Requires 1,000+ units/month and a year of Amazon selling history, so not available to us yet."
-
-  delaware_prep_fulfillment:
-    name: Delaware Prep & Fulfillment Center
-    city: Newark
-    state: DE
-    website: null
-    pricing_url: https://fbaprepfinder.com/best-fba-prep-centers/
-    source_type: directory
-    checked: 2026-11-26
-    sales_tax_free_state: true
-    state_sales_tax_pct: 0.0
-    unit_tiers:
-      wholesale: [{min_units: 0, price: 1.26}, {min_units: 5000, price: 0.94}]
-      online_arbitrage: [{min_units: 0, price: 1.96}, {min_units: 5000, price: 1.66}]
-    includes: []
-    polybag_fee: null
-    bubble_wrap_fee: null
-    bundle_fee: null
-    sticker_removal_fee: null
-    receiving_fee_per_unit: null
-    case_forwarding_per_box: null
-    storage: null
-    storage_free_days: null
-    monthly_minimum_usd: 0.0
-    monthly_minimum_units: 0
-    monthly_fee: 0.0
-    setup_fee: 299.0
-    box_fee: null
-    notes: "Directory listing only; the volume steps between the two published prices are not known. $299 setup under 5,000 items/month. Verify on their own site before using."
-
-  prep_ninjas:
-    name: Prep Ninjas
-    city: null
-    state: OR
-    website: null
-    pricing_url: https://fbaprepfinder.com/best-fba-prep-centers/
-    source_type: directory
-    checked: 2026-11-26
-    sales_tax_free_state: true
-    state_sales_tax_pct: 0.0
-    unit_tiers:
-      wholesale: [{min_units: 0, price: 2.25}, {min_units: 300, price: 1.45}]
-      online_arbitrage: [{min_units: 0, price: 2.25}, {min_units: 300, price: 1.45}]
-    includes: []
-    polybag_fee: null
-    bubble_wrap_fee: null
-    bundle_fee: null
-    sticker_removal_fee: null
-    receiving_fee_per_unit: null
-    case_forwarding_per_box: null
-    storage: null
-    storage_free_days: null
-    monthly_minimum_usd: 0.0
-    monthly_minimum_units: 0
-    monthly_fee: 0.0
-    setup_fee: 99.0
-    box_fee: null
-    notes: "Directory listing only. $99 sign-up. Verify on their own site before using."
+    notes: "Read from heroicprep.com/services and /faq on 2026-12-01. 33 Elm Street Unit A5, Merrimack, NH 03054. Requires a year of Amazon selling history, 1,000+ units a month and Inventory Lab; does not take grocery, toys or shoes. No monthly or sign-up fee. Not available to us yet."
 
   hexprep:
     name: HexPrep
-    city: Oregon and Chicago, IL
+    city: Hillsboro, OR and Chicago, IL   # cities from directories; hexprep.com says only "Oregon" and "Illinois"
     state: OR
-    website: null
-    pricing_url: https://fbaprepfinder.com/best-fba-prep-centers/
-    source_type: directory
-    checked: 2026-11-26
-    sales_tax_free_state: true
+    website: https://hexprep.com/
+    pricing_url: https://hexprep.com/pricing/fba-wfs
+    source_type: own_site
+    checked: 2026-12-01                   # page says "Last updated: April 24th, 2026"
+    sales_tax_free_state: true            # Oregon hub only; the Illinois hub is in a taxed state
     state_sales_tax_pct: 0.0
     unit_tiers:
       wholesale: [{min_units: 0, price: 1.00}, {min_units: 1000, price: 0.70}]
       online_arbitrage: [{min_units: 0, price: 1.50}, {min_units: 1000, price: 1.25}]
-    includes: []
-    polybag_fee: null
-    bubble_wrap_fee: null
-    bundle_fee: null
+    includes: []                          # the page does not say what the unit price includes
+    polybag_fee: null                     # not listed (only a $0.20 poly mailer); ask
+    bubble_wrap_fee: 0.30                 # per square foot, not per unit
+    bundle_fee: 0.25                      # per additional unit in a multipack / bundle
     sticker_removal_fee: null
     receiving_fee_per_unit: null
     case_forwarding_per_box: null
-    storage: "Free 14 days, then $0.01 per unit per day"
+    storage: "First 14 days free, then $0.01 per unit per day"
     storage_free_days: 14
-    monthly_minimum_usd: 0.0
+    monthly_minimum_usd: 0.0              # no minimum stated on its own site (directories say none)
     monthly_minimum_units: 0
     monthly_fee: 0.0
-    setup_fee: 0.0
-    box_fee: null
-    notes: "Directory listing only (a search result dated April 2026 gave the same rates). Verify on their own site before using."
+    setup_fee: 0.0                        # but some new accounts must pre-fund a $150 non-refundable credit, applied to invoices
+    box_fee: null                         # by size: 11x8x6 $0.80, 16x12x12 $2.00, 18x16x18 $3.00, 24x24x24 $4.00
+    notes: "Read from hexprep.com/pricing/fba-wfs on 2026-12-01. Extras: $5.00 surcharge on outbound shipments under 20 units, $0.50/unit 'no inbound found' fee if a delivery arrives without an inbound, oversize (>18 in) +$2.00/unit, pallet $30. Some new accounts pre-fund $150 (non-refundable, used against invoices). Poly bag price and minimums are not on the page. Ship to the Oregon hub: Illinois charges sales tax."
 
 # Centers that do not publish a per-unit price. Shown on the Prep centers page, left out of the math.
 quote_only:
+  - name: Delaware Prep & Fulfillment Center
+    city: Newark
+    state: DE
+    website: https://www.fulfill.com/3pl/profile/delaware-prep-and-fulfillment-center
+    checked: 2026-12-01
+    notes: "No website of its own found (link is a directory). Directories now say rates are quoted per account; Fulfill.com lists a 1,000 items a month minimum. The $1.26 a unit we had came from a directory and could not be confirmed, so it was moved out of the math on 2026-12-01."
+  - name: Prep Ninjas
+    city: null
+    state: OR
+    website: https://www.sellerassistant.app/prep-centers/prep-ninjas/
+    checked: 2026-12-01
+    notes: "No website of its own found (link is a directory). Directories say rates are quoted per account; one lists a 25-unit order minimum. The $2.25 / $1.45 a unit we had came from a directory and could not be confirmed, so it was moved out of the math on 2026-12-01."
+  - name: Prime Zero Prep
+    city: Delaware and Portland
+    state: DE / OR
+    website: https://primezeroprep.com/
+    checked: 2026-12-01
+    notes: "Read in a browser on 2026-12-01: warehouses in Delaware and Portland, Oregon (no addresses shown); $250 one-time setup fee; no published rate card (prices only through a chat assistant on the site). Aimed at online and retail arbitrage sellers."
   - name: PrepVia
     city: Miami
     state: FL
     website: https://www.prepvia.com/
-    checked: 2026-11-26
-    notes: "No rate card; quoted per account. No minimums or setup fee. Says 0% Florida sales tax on prep services."
+    checked: 2026-12-01
+    notes: "No rate card; quoted on a call. A fixed monthly fee under 1,000 units a month (amount not published), none from 1,000. Free receiving; storage billed daily per cubic foot after 2 days. No minimums or setup fee. 8507 NW 72nd St, Miami, FL 33166. Florida charges sales tax on purchases until we have a resale certificate."
   - name: ZonPrep
     city: McDonough
     state: GA
     website: https://zonprep.com/
-    checked: 2026-11-26
-    notes: "Every quote built from actual volumes. No long-term contract."
-  - name: Prime Zero Prep
-    city: null
-    state: NH
-    website: https://primezeroprep.com/
-    checked: 2026-11-26
-    notes: "Site is JavaScript-only; pricing could not be read. Check by hand."
+    checked: 2026-12-01
+    notes: "Every quote built from actual volumes. Built for sellers doing $10M+ a year on Amazon, so not for us yet. 126 Liberty Industrial Parkway, McDonough, GA 30253."

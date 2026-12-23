@@ -37,7 +37,9 @@
   </aside>
   <main class="main">
     {% if mock_mode %}
-    <div class="sample-bar"><strong>Sample data.</strong> No Keepa key is set, so every product, price and supplier price list here is invented for testing. Add <code>KEEPA_API_KEY</code> to <code>.env</code> and restart to switch to real data.</div>
+    <div class="sample-bar"><strong>Sample data.</strong> <code>ARB_FORCE_MOCK=true</code> is set, so every product, price and supplier price list here is invented for testing. Set it to <code>false</code> in <code>.env</code> and restart.</div>
+    {% elif no_market_data %}
+    <div class="sample-bar"><strong>No Amazon data yet.</strong> No Keepa export has been uploaded, so the app has no real prices or sales and shows no deals. Open a supplier under <a href="/suppliers">Suppliers</a>, download its barcodes for Keepa Product Viewer and upload the export. (With the Keepa API plan, add <code>KEEPA_API_KEY</code> to <code>.env</code> instead.)</div>
     {% endif %}
     {% for f in flashes %}<div class="notice notice-{{ f.kind }}" role="status">{{ f.message }}</div>{% endfor %}
     {% block content %}{% endblock %}

@@ -23,8 +23,9 @@ Then open <http://127.0.0.1:8000>. Two accounts exist: **ali** and **partner**. 
 generated for you and are in the `.env` file in this folder (`USER1_PASSWORD` and `USER2_PASSWORD`).
 Change both under Settings, then delete those two lines from `.env`.
 
-You are looking at **sample data**. With no Keepa key the app runs in mock mode on 80 invented products
-and four invented supplier price lists, so every screen works. A yellow bar says so on every page.
+Every number comes from real data. Until a Keepa key is in `.env` the app has no Amazon prices, so it shows
+no deals and a yellow bar on every page says why. It never fills in invented numbers. (The test suite uses
+built-in sample data through `ARB_FORCE_MOCK=true`; leave that `false`.)
 
 ### 2. What got built
 
@@ -34,7 +35,7 @@ and four invented supplier price lists, so every screen works. A yellow bar says
 | Quick check | Paste a UPC or ASIN and a cost, get the full breakdown at once. |
 | Order planner | Type an amount, see the best way to spend it: one deal or several, with total spend, expected profit, ROI, margin, pessimistic profit and weeks to sell. Notes the risk when one item takes most of the money. |
 | Categories | Ranks categories by net margin, ROI, sell-through speed and gating difficulty. Includes the toy holiday rules. |
-| Prep centers | 11 real US prep centers with published pricing, cost per unit at your volume, default selection, cheapest-versus-default comparison. |
+| Prep centers | 9 US prep centers priced from their own websites (re-checked 2026-12-01) plus 5 quote-only, cost per unit at your volume, default selection, cheapest-versus-default comparison. |
 | Suppliers and outreach | 36 real wholesalers and distributors, a brand-to-distributor lookup for gated brands, a CRM (status, notes, follow-ups, price lists), five email templates, and click-to-send with CAN-SPAM guardrails. Upload a price list on a supplier's page and it goes straight into the deal finder. |
 | Getting started | What wholesalers require, what you can get as sole proprietors today, when an LLC is worth it, and a shared checklist. |
 | Settings | Business details, deal rules, costs, score weights, password. Validated before saving. |
@@ -55,15 +56,17 @@ Everything goes in `.env` in this folder. That file is git-ignored and is never 
 | **SP-API credentials** (later, optional) | After the seller account is live. Steps in `docs/SPAPI_SETUP.md`. Gives official fee estimates and tells you whether a listing is gated for your account. | `SPAPI_*`, then `SPAPI_ENABLED=true` |
 | **Email (SMTP)** | Gmail: turn on 2-step verification, create an App Password, use `smtp.gmail.com`, port `587`. Any provider works. | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL` |
 
-After editing `.env`, stop the server (Ctrl+C) and run `./run serve` again. The first run with a Keepa key
-removes the sample suppliers and deals by itself.
+After editing `.env`, stop the server (Ctrl+C) and run `./run serve` again. When the dashboard starts it removes
+any sample suppliers and deals left from an older version.
 
 ### 4. Where to start
 
 - **Prep center.** The default is **Ready Set Prep N Pack** (Helena, Montana): $1.25 a unit, no monthly
   minimum, $60 one-time registration, no sales tax state. It is the safe choice while volume is unknown.
   Look at **Urva Prep Center** (Newark, Delaware) next: $0.55 a unit for wholesale, but a $300 monthly
-  minimum, so it wins above roughly 550 units a month and it is close to the NJ/NY/PA distributors.
+  minimum, so it is cheaper from about 240 units a month (full $0.55 rate from about 545), and it is
+  close to the NJ/NY/PA and Midwest distributors. A 30 lb UPS Ground box from Easton, PA costs $34.83 to
+  Delaware and $105.99 to Montana (ups.com quote, 2026-12-01), so freight can outweigh the prep fee.
   The Prep centers page recalculates this for any volume you type in.
 - **Suppliers to contact first.** *EE Distribution* (toys; its own site says it ships to FBA warehouses,
   $250 first order). *Wholesale Pet* (its sign-up form has a marketplace-seller option). *Phillips Pet
@@ -114,7 +117,7 @@ and listed with its row number; it never stops the import.
 
 ### Watchlist
 
-A CSV with columns `code,cost,notes` (UPC or ASIN). The sample one is `data/sample/watchlist.csv`.
+A CSV with columns `code,cost,notes` (UPC or ASIN). The test suite's sample one is `data/sample/watchlist.csv`.
 
 ### How the profit is worked out
 
