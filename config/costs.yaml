@@ -41,6 +41,12 @@ scenario:
   pessimistic_time_multiplier: 2.0
   min_storage_months: 0.5         # never charge less than half a month of storage per unit
 
+self_prep:                        # "If we prep it" column: we label and pack ourselves and ship straight to Amazon
+  supplies_per_unit: 0.15         # FNSKU labels, bags if needed, boxes, tape (estimate)
+  labor_per_unit: 0.00            # our own time; 0 = not counted
+  sales_tax_pct: 7.5              # Riverview, Hillsborough County FL (6% + 1.5%); only used while has_resale_certificate is false
+  location: Ourselves
+
 fbm:                              # fulfilled-by-merchant comparison column
   shipping_per_lb: 1.10
   shipping_base: 4.25             # USPS Ground Advantage / UPS ground, light parcel

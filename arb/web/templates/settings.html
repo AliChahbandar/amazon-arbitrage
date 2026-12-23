@@ -82,7 +82,7 @@
     <div class="panel">
       <h3>Data sources</h3>
       <dl class="kv">
-        <dt>Market data</dt><dd>{% if mock_mode %}<span class="chip chip-warn">sample data</span> No Keepa key in <code>.env</code>.{% else %}<span class="chip chip-ok">Keepa</span> live data.{% endif %}</dd>
+        <dt>Market data</dt><dd>{% if market_mode == 'api' %}<span class="chip chip-ok">Keepa API</span> live data.{% elif market_mode == 'upload' %}<span class="chip chip-ok">Keepa uploads</span> from the exports below.{% else %}<span class="chip chip-warn">sample data</span> No Keepa key in <code>.env</code> and no Keepa upload.{% endif %}</dd>
         <dt>Amazon SP-API</dt><dd>{% if env.spapi_enabled %}<span class="chip chip-ok">on</span>{% else %}<span class="chip">off</span> Turn on once the seller account is live (<code>docs/SPAPI_SETUP.md</code>).{% endif %}</dd>
         <dt>Email sending</dt><dd>{% if env.smtp_configured %}<span class="chip chip-ok">ready</span> from {{ env.smtp_from_email }}{% else %}<span class="chip">not set up</span> Drafts can still be copied and sent by hand.{% endif %}</dd>
         <dt>Cookies</dt><dd>{% if env.https_only %}Secure (HTTPS only){% else %}Local mode. Set <code>HTTPS_ONLY=true</code> when hosted.{% endif %}</dd>
@@ -102,6 +102,28 @@
       <p class="small muted" style="margin-top:8px">Accounts: {% for u in users %}{{ u.username }} (last sign-in {{ u.last_login|nicedate or 'never' }}){% if not loop.last %}, {% endif %}{% endfor %}. Once both of us have changed our passwords, delete the two password lines from <code>.env</code>.</p>
     </form>
   </div>
+</div>
+
+<div class="panel" id="keepa" style="margin-top:14px">
+  <h3>Keepa data uploaded by hand</h3>
+  <p class="small muted">For Keepa Pro (the website) instead of the API. On a supplier's page, download "Codes for Keepa" and paste them into Keepa's Product Viewer. Then export the table as CSV or Excel and upload it here. Keep these columns visible: Buy Box current and 90 days avg., Sales Rank, Bought in past month, offer counts, ASIN, Product Codes (UPC and EAN) and the package size and weight. Then press "Run the deal finder".{% if market_mode == 'api' %} <strong>A Keepa API key is set, so the deal finder uses the API and ignores these uploads.</strong>{% endif %}</p>
+  <form class="row" method="post" action="/settings/keepa" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="field" style="margin:0"><label for="keepa-file">Upload a Keepa export</label><input id="keepa-file" type="file" name="file" accept=".csv,.xlsx,.xlsm,.tsv,.txt" required></div>
+    <button class="btn btn-primary">Upload</button>
+  </form>
+  {% if keepa.products %}
+  <p class="small" style="margin-top:8px">Holding Keepa data for <strong>{{ keepa.products|num }} Amazon products</strong>, uploaded {{ keepa.oldest|nicedate }}{% if keepa.newest != keepa.oldest %} to {{ keepa.newest|nicedate }}{% endif %}. Data older than {{ cfg.rules.keepa_upload.max_age_days }} days is flagged on each deal.</p>
+  {% endif %}
+  {% if keepa.uploads %}
+  <table class="breakdown" style="margin-top:8px"><thead><tr><th>File</th><th>By</th><th class="r">Products</th><th class="r">Still used</th><th></th></tr></thead><tbody>
+  {% for u in keepa.uploads %}
+    <tr><th scope="row">{{ u.filename }}<div class="deal-meta">{{ u.uploaded_at|nicedate }}{% if u.skipped %}, {{ u.skipped }} rows skipped{% endif %}{% if u.missing and ('bought' in u.missing or 'fba_offers' in u.missing or 'weight' in u.missing) %}. Missing: {{ u.missing|select('in', ['bought', 'fba_offers', 'weight', 'bb_avg90', 'hazmat'])|map('replace', 'bb_avg90', 'Buy Box 90 days avg.')|map('replace', 'fba_offers', 'FBA offer count')|map('replace', 'bought', 'Bought in past month')|map('replace', 'weight', 'package size')|join(', ') }}{% endif %}</div></th>
+      <td>{{ u.uploaded_by }}</td><td class="r num">{{ u.products|num }}</td><td class="r num">{{ keepa.held.get(u.id, 0)|num }}</td>
+      <td><form method="post" action="/settings/keepa/{{ u.id }}/delete"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-small">Remove</button></form></td></tr>
+  {% endfor %}
+  </tbody></table>
+  {% endif %}
 </div>
 
 <h2 id="fees">Amazon fee sources</h2>

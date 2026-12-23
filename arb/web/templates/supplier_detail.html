@@ -40,6 +40,7 @@
         <div class="field"><label for="moq">Minimum order</label><input id="moq" type="text" name="moq_note" value="{{ s.moq_note }}" size="28"></div>
       </div>
       <div class="field"><label for="notes">About this supplier</label><textarea id="notes" name="notes" rows="3">{{ s.notes }}</textarea></div>
+      <label class="check field"><input type="checkbox" name="price_includes_shipping" value="1" {{ 'checked' if s.price_includes_shipping }}> Price includes shipping to us (a delivered price, like Qogita). Freight from this supplier then counts as $0.</label>
       <label class="check field"><input type="checkbox" name="do_not_contact" value="1" {{ 'checked' if s.do_not_contact }}> Do not contact (they asked us to stop, or we decided not to pursue). Blocks sending.</label>
       <button class="btn btn-primary">Save record</button>
     </form>
@@ -61,6 +62,14 @@
           <td>{{ pl.uploaded_by }}</td><td class="r num">{{ pl.rows_imported }} of {{ pl.rows_total }}</td><td class="r num">{{ pl.rows_skipped }}</td></tr>
       {% endfor %}
       </tbody></table>
+      {% endif %}
+      {% if keepa.codes %}
+      <div class="keepa-codes" style="margin-top:10px">
+        <h3>Codes for Keepa</h3>
+        <p class="small muted">{{ keepa.codes|num }} codes to paste into Keepa's Product Viewer{% if keepa.parts > 1 %}, in {{ keepa.parts }} files of up to {{ keepa.per_file|num }}{% endif %}. Export the result and upload it under <a href="/settings#keepa">Settings</a>.</p>
+        <p class="small">{% for n in range(1, keepa.parts + 1) %}<a class="btn btn-small" href="/suppliers/{{ s.id }}/keepa-codes.txt?part={{ n }}">Download{% if keepa.parts > 1 %} part {{ n }}{% endif %}</a> {% endfor %}
+          <a class="small" href="/suppliers/{{ s.id }}/keepa-codes.txt?fresh=1">Only codes without Keepa data from the last {{ keepa.fresh_days }} days</a></p>
+      </div>
       {% endif %}
       {% if deals %}<p class="small" style="margin-top:10px">Best deals from this supplier: {% for d in deals[:4] %}{{ d.title[:40] }} (<span class="{{ 'pos' if d.net_profit > 0 else 'neg' }}">{{ d.net_profit|money }}</span>){% if not loop.last %}, {% endif %}{% endfor %}. <a href="/?status=all&amp;supplier={{ s.id }}">See all</a></p>{% endif %}
     </div>

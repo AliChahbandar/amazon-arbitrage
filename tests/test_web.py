@@ -250,7 +250,8 @@ def test_settings_validation_rejects_bad_weights(signed_in, session_dirs):
     form = {"thresholds.min_net_profit": "2", "thresholds.min_roi_pct": "30", "thresholds.min_margin_pct": "15",
             "skip_rules.max_amazon_instock_pct_90d": "30", "skip_rules.max_fba_offers": "15", "skip_rules.max_price_drop_pct_90d": "15",
             "buy_quantity.weeks_of_stock_min": "6", "buy_quantity.weeks_of_stock_max": "8", "spend_filter.max_min_order_cost": "3000",
-            "planner.max_weeks_of_stock": "26", "planner.concentration_warning_pct": "50", "weight_margin": "90", "weight_roi": "30",
+            "planner.max_weeks_of_stock": "26", "planner.concentration_warning_pct": "50", "keepa_upload.max_age_days": "7",
+            "weight_margin": "90", "weight_roi": "30",
             "weight_velocity": "15", "weight_competition": "12.5", "weight_stability": "12.5", "csrf_token": csrf}
     response = signed_in.post("/settings/rules", data=form)
     assert "must add to 100" in response.text
@@ -340,6 +341,115 @@ def test_run_by_hand_waits_for_a_run_in_progress(signed_in):
         assert held
         response = signed_in.post("/run", data={"csrf_token": csrf})
     assert "already in progress" in response.text
+
+
+def test_deals_table_shows_self_prep_roi_and_sales_and_sorts_by_roi(signed_in):
+    html = signed_in.get("/").text
+    head = html[html.index("<thead>"):html.index("</thead>")]
+    for label in ("Self-prep ROI", "Bought / month"):
+        assert label in head
+    assert re.search(r'<th class="r" aria-sort="descending"><a [^>]*>ROI', head)        # best ROI first by default
+    assert signed_in.get("/?status=all&sort=bought").status_code == 200
+    assert signed_in.get("/?status=all&sort=self_prep_roi").status_code == 200
+    assert "Self-prep winners" in html
+
+
+def test_bought_per_month_filter_and_self_prep_tab(signed_in):
+    from sqlalchemy import select
+
+    from arb.db import session_scope
+    from arb.models import Deal
+
+    with session_scope() as session:
+        deals = session.scalars(select(Deal)).all()
+        busy = max(deals, key=lambda d: d.monthly_sold or 0)
+        floor, busy_title = busy.monthly_sold, busy.title
+        quiet_titles = [d.title for d in deals if (d.monthly_sold or 0) < floor]
+        winner = next((d for d in deals if d.status == "fail"), None)
+        winner.self_prep_pass, winner_title = True, winner.title
+    page = signed_in.get(f"/?status=all&min_bought={floor}").text
+    assert busy_title in page and not any(f">{t}<" in page for t in quiet_titles)
+    tab = signed_in.get("/?status=self_prep").text
+    assert winner_title in tab
+
+
+def test_deal_detail_has_a_self_prep_column(signed_in):
+    from sqlalchemy import select
+
+    from arb.db import session_scope
+    from arb.models import Deal
+
+    with session_scope() as session:
+        deal_id = session.scalars(select(Deal)).first().id
+    detail = signed_in.get(f"/deals/{deal_id}/detail").text
+    assert "If we prep it" in detail and "Bought last month" in detail
+
+
+def test_keepa_export_upload_and_delete(signed_in, tmp_path):
+    from sqlalchemy import select
+
+    from arb.db import session_scope
+    from arb.models import KeepaSnapshot, KeepaUpload
+    from tests.test_keepa_export import MASK, NO_BUYBOX, write_export
+
+    page = signed_in.get("/settings").text
+    assert "Upload a Keepa export" in page
+    path = write_export(tmp_path / "keepa.csv", [MASK, NO_BUYBOX])
+    csrf = token(signed_in, "/settings")
+    with open(path, "rb") as fh:
+        response = signed_in.post("/settings/keepa", data={"csrf_token": csrf}, files={"file": ("keepa.csv", fh, "text/csv")})
+    assert "Loaded 2 products from keepa.csv" in response.text
+    assert "2 Amazon products" in response.text
+    with session_scope() as session:
+        upload_id = session.scalars(select(KeepaUpload)).one().id
+        assert len(session.scalars(select(KeepaSnapshot)).all()) == 2
+    removed = signed_in.post(f"/settings/keepa/{upload_id}/delete", data={"csrf_token": token(signed_in, "/settings")})
+    assert "Removed keepa.csv" in removed.text
+    with session_scope() as session:
+        assert session.scalars(select(KeepaUpload)).first() is None
+
+
+def test_a_file_that_is_not_a_keepa_export_is_refused(signed_in, tmp_path):
+    path = tmp_path / "prices.csv"
+    path.write_text("UPC,Cost\n012345678905,4.10\n", encoding="utf-8")
+    with open(path, "rb") as fh:
+        response = signed_in.post("/settings/keepa", data={"csrf_token": token(signed_in, "/settings")},
+                                  files={"file": ("prices.csv", fh, "text/csv")})
+    assert "does not look like a Keepa export" in response.text
+
+
+def test_codes_for_keepa_download_and_shipping_checkbox(signed_in):
+    from sqlalchemy import select
+
+    from arb.db import session_scope
+    from arb.models import Supplier, SupplierItem
+
+    with session_scope() as session:
+        supplier = Supplier(slug="keepa_codes_test", name="Keepa Codes Test")
+        session.add(supplier)
+        session.flush()
+        for code in ("8809505547711", "028901051709", "8809505547711", "bad"):
+            session.add(SupplierItem(supplier_id=supplier.id, code=code, each_cost=1.0))
+        supplier_id = supplier.id
+    page = signed_in.get(f"/suppliers/{supplier_id}").text
+    assert "Codes for Keepa" in page and "Price includes shipping to us" in page
+    download = signed_in.get(f"/suppliers/{supplier_id}/keepa-codes.txt")
+    assert download.status_code == 200 and download.headers["content-type"].startswith("text/plain")
+    assert "attachment" in download.headers["content-disposition"]
+    assert download.text.split() == ["8809505547711", "028901051709"]
+
+    form = {"status": "not_contacted", "price_includes_shipping": "1", "csrf_token": token(signed_in, f"/suppliers/{supplier_id}")}
+    signed_in.post(f"/suppliers/{supplier_id}/update", data=form)
+    with session_scope() as session:
+        assert session.get(Supplier, supplier_id).price_includes_shipping is True
+
+
+def test_codes_for_keepa_split_into_parts():
+    from arb.web.app import code_parts
+
+    codes = [f"{n:012d}" for n in range(250)]
+    assert [len(p) for p in code_parts(codes, 100)] == [100, 100, 50]
+    assert code_parts([], 100) == []
 
 
 def test_logout(signed_in):

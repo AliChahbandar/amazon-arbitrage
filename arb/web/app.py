@@ -31,8 +31,8 @@ from ..db import (
 )
 from ..fees import audit_fees
 from ..models import (
-    STATUS_LABELS, SUPPLIER_STATUSES, Activity, Deal, OutreachEmail, PriceList, Run, Supplier, SupplierItem,
-    SupplierNote, User, utcnow,
+    STATUS_LABELS, SUPPLIER_STATUSES, Activity, Deal, KeepaUpload, OutreachEmail, PriceList, Run, Supplier,
+    SupplierItem, SupplierNote, User, utcnow,
 )
 from ..outreach import mailer
 from ..outreach import templates as email_templates
@@ -44,8 +44,12 @@ from ..prep import compare_prep_centers
 from ..reports import category_comparison
 from ..scoring import WEEKS_PER_MONTH, exceeds_spend_filter
 from ..settings import get_env
-from ..sources.base import get_market_source
+from ..sources.base import get_market_source, market_mode
 from ..sources.distributor import guess_mapping, import_price_list, list_mappings, load_mapping, read_table
+from ..keepa_export import KeepaExportError
+from ..sources.keepa_upload import (
+    delete_keepa_upload, import_keepa_export, keepa_codes_for_supplier, keepa_upload_summary,
+)
 from ..paths import uploads_dir
 
 log = logging.getLogger("arb.web")
@@ -54,6 +58,7 @@ templates = Jinja2Templates(directory=str(HERE / "templates"))
 throttle = LoginThrottle()
 PUBLIC_PATHS = {"/login", "/healthz"}
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
+MAX_KEEPA_UPLOAD_BYTES = 50 * 1024 * 1024   # Keepa exports carry many columns
 
 
 # ------------------------------------------------------------------ template helpers
@@ -155,8 +160,21 @@ def anatomy(base: dict[str, Any]) -> dict[str, Any]:
             "loss": profit < 0, "price": price}
 
 
+SCENARIOS = [("base", "90-day average"), ("today", "Today"), ("pessimistic", "Pessimistic"), ("fbm", "If FBM"),
+             ("self_prep", "If we prep it")]
+
+
+def scenario_columns(econ: dict[str, Any]) -> list[tuple[str, str]]:
+    """The breakdown columns this deal has. Deals stored before self-prep existed have no self-prep column."""
+    return [(key, label) for key, label in SCENARIOS if econ.get(key)]
+
+
+def scenario_keys(econ: dict[str, Any]) -> list[str]:
+    return [key for key, _ in scenario_columns(econ)]
+
+
 def breakdown_rows(econ: dict[str, Any]) -> list[dict[str, Any]]:
-    scenarios = [econ.get(k) or {} for k in ("base", "today", "pessimistic", "fbm")]
+    scenarios = [econ.get(k) or {} for k, _ in scenario_columns(econ)]
     rows = []
     for key, label in BREAKDOWN_LINES:
         values = [float(s.get(key) or 0) for s in scenarios]
@@ -176,14 +194,16 @@ def static_url(name: str) -> str:
     return f"/static/{name}?v={version}"
 
 
-templates.env.globals.update(anatomy=anatomy, breakdown_rows=breakdown_rows, STATUS_LABELS=STATUS_LABELS, static_url=static_url)
+templates.env.globals.update(anatomy=anatomy, breakdown_rows=breakdown_rows, scenario_columns=scenario_columns,
+                             scenario_keys=scenario_keys,
+                             STATUS_LABELS=STATUS_LABELS, static_url=static_url)
 
 
 # ------------------------------------------------------------------ app + middleware
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
-    if get_env().mock_mode:
+    if market_mode() == "sample":
         try:
             with run_slot() as acquired, session_scope() as session:
                 loaded = ensure_sample_data(session)
@@ -291,11 +311,11 @@ def take_flashes(request: Request) -> list[dict[str, str]]:
 
 
 def page(request: Request, name: str, session: Session, **context: Any) -> HTMLResponse:
-    env = get_env()
     cfg = load_config()
+    mode = market_mode(session)
     context.update(
         request=request, user=request.session.get("user"), csrf=csrf_token(request),
-        flashes=take_flashes(request), mock_mode=env.mock_mode, cfg=cfg, path=request.url.path,
+        flashes=take_flashes(request), mock_mode=mode == "sample", market_mode=mode, cfg=cfg, path=request.url.path,
         follow_up_count=len(mailer.follow_ups_due(session)) if request.session.get("user") else 0,
         today=dt.date.today(),
     )
@@ -393,7 +413,22 @@ SORTS = {
     "net_profit": lambda d: d.net_profit, "margin": lambda d: d.margin_pct, "roi": lambda d: d.roi_pct,
     "pess": lambda d: d.pess_profit, "score": lambda d: d.score, "velocity": lambda d: d.my_monthly_share,
     "price": lambda d: d.sale_price, "spend": lambda d: d.min_order_cost, "title": lambda d: d.title.lower(),
+    "bought": lambda d: d.monthly_sold or 0, "self_prep_roi": lambda d: d.self_prep_roi_pct or 0.0,
 }
+DEFAULT_SORT = "roi"   # the team looks for the best return first
+
+
+def _min_bought(raw: Any) -> int | None:
+    try:
+        value = int(float(str(raw).replace(",", "").strip()))
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
+
+
+def is_self_prep_winner(deal: Deal) -> bool:
+    """Fails with a prep center but the money works when we prep it ourselves."""
+    return deal.status != "pass" and bool(deal.self_prep_pass)
 
 
 def filtered_deals(session: Session, cfg, params) -> tuple[list[Deal], dict[str, Any]]:
@@ -401,16 +436,18 @@ def filtered_deals(session: Session, cfg, params) -> tuple[list[Deal], dict[str,
     category = params.get("category", "")
     supplier = params.get("supplier", "")
     query = (params.get("q") or "").strip().lower()
-    sort = params.get("sort", "net_profit") if params.get("sort", "net_profit") in SORTS else "net_profit"
+    sort = params.get("sort", DEFAULT_SORT) if params.get("sort", DEFAULT_SORT) in SORTS else DEFAULT_SORT
     direction = params.get("dir", "asc" if sort == "title" else "desc")
     spend_raw = (params.get("spend_custom") or params.get("spend") or "").strip()
     review = params.get("review", "")
     only_new = params.get("new") == "1"
+    min_bought = _min_bought(params.get("min_bought"))
     cutoff = new_deal_cutoff()
 
     deals = list(session.scalars(select(Deal)).all())
     counts = {s: sum(1 for d in deals if d.status == s) for s in ("pass", "fail", "skip")}
     counts["all"] = len(deals)
+    counts["self_prep"] = sum(1 for d in deals if is_self_prep_winner(d))
 
     limit: float | None = None
     if spend_raw and spend_raw != "off":
@@ -424,7 +461,12 @@ def filtered_deals(session: Session, cfg, params) -> tuple[list[Deal], dict[str,
     out = []
     hidden_by_spend = 0
     for d in deals:
-        if status != "all" and d.status != status:
+        if status == "self_prep":
+            if not is_self_prep_winner(d):
+                continue
+        elif status != "all" and d.status != status:
+            continue
+        if min_bought and (d.monthly_sold or 0) < min_bought:
             continue
         if category and d.category_key != category:
             continue
@@ -444,7 +486,7 @@ def filtered_deals(session: Session, cfg, params) -> tuple[list[Deal], dict[str,
     state = {
         "status": status, "category": category, "supplier": supplier, "q": params.get("q", ""), "sort": sort,
         "dir": direction, "spend": spend_raw, "spend_limit": limit, "review": review, "counts": counts,
-        "new": "1" if only_new else "", "cutoff": cutoff,
+        "new": "1" if only_new else "", "cutoff": cutoff, "min_bought": min_bought or "",
         "hidden_by_spend": hidden_by_spend,
     }
     return out, state
@@ -568,7 +610,7 @@ def run_now(request: Request, session: Session = DB, user: str = Depends(current
 
 def _run_now(request: Request, session: Session, user: str, cfg) -> RedirectResponse:
     try:
-        if get_env().mock_mode:
+        if market_mode(session) == "sample":
             ensure_sample_data(session)
         result = run_pipeline(session, cfg, username=user)
         log_activity(session, user, "run", "run", result.id, f"{result.deals_pass} of {result.deals_total} deals pass")
@@ -623,7 +665,7 @@ def check_run(request: Request, code: str = Form(""), cost: str = Form(""), case
         error = "Paste a UPC, EAN or ASIN."
     if not error:
         try:
-            found = quick_check(code, cost_value, load_config(), get_market_source(),
+            found = quick_check(code, cost_value, load_config(), get_market_source(session),
                                 case_pack=max(int(float(case_pack or 1)), 1), moq_units=max(int(float(moq or 1)), 1))
             if found is None:
                 error = f"{code.strip()} was not found. Check the digits, or try the ASIN instead of the UPC."
@@ -780,7 +822,11 @@ def supplier_page(request: Request, supplier_id: int, session: Session = DB):
         "pass": session.scalar(select(func.count(Deal.id)).where(Deal.supplier_id == supplier.id, Deal.status == "pass")),
         "total": session.scalar(select(func.count(Deal.id)).where(Deal.supplier_id == supplier.id)),
     }
-    return page(request, "supplier_detail.html", session, s=supplier, statuses=SUPPLIER_STATUSES, item_count=items,
+    cfg = load_config()
+    codes = keepa_codes_for_supplier(session, supplier.id)
+    keepa = {"codes": len(codes), "parts": len(code_parts(codes, cfg.rules.keepa_upload.codes_per_file)),
+             "per_file": cfg.rules.keepa_upload.codes_per_file, "fresh_days": cfg.rules.keepa_upload.max_age_days}
+    return page(request, "supplier_detail.html", session, s=supplier, statuses=SUPPLIER_STATUSES, item_count=items, keepa=keepa,
                 deals=deals, deal_counts=deal_counts, mappings=list_mappings(), email_templates=email_templates.TEMPLATES,
                 business_missing=email_templates.missing_business_fields(get_business(session)),
                 smtp_ready=get_env().smtp_configured)
@@ -790,7 +836,8 @@ def supplier_page(request: Request, supplier_id: int, session: Session = DB):
 def supplier_update(request: Request, supplier_id: int, status: str = Form(...), follow_up_date: str = Form(""),
                     email: str = Form(""), phone: str = Form(""), website: str = Form(""), moq_note: str = Form(""),
                     amazon_policy: str = Form("unknown"), sole_prop_ok: str = Form("unknown"), notes: str = Form(""),
-                    do_not_contact: str = Form(""), session: Session = DB, user: str = Depends(current_user)):
+                    do_not_contact: str = Form(""), price_includes_shipping: str = Form(""), session: Session = DB,
+                    user: str = Depends(current_user)):
     supplier = _supplier(session, supplier_id)
     if status not in SUPPLIER_STATUSES:
         raise HTTPException(400, "Unknown status.")
@@ -812,6 +859,14 @@ def supplier_update(request: Request, supplier_id: int, status: str = Form(...),
     supplier.moq_note, supplier.notes = moq_note.strip(), notes.strip()
     supplier.amazon_policy = amazon_policy if amazon_policy in {"yes", "no", "restricted", "unknown"} else "unknown"
     supplier.sole_prop_ok = sole_prop_ok if sole_prop_ok in {"yes", "likely", "no", "unknown"} else "unknown"
+    delivered = price_includes_shipping == "1"
+    if delivered != bool(supplier.price_includes_shipping):
+        supplier.price_includes_shipping = delivered
+        session.add(SupplierNote(supplier_id=supplier.id, username=user, kind="status",
+                                 body="Prices include shipping to us" if delivered else "Prices do not include shipping"))
+        session.flush()
+        flash(request, "Supplier saved. Deals were recalculated." if recalculate(session, user) else f"Supplier saved. {BUSY_NOTE}")
+        return RedirectResponse(f"/suppliers/{supplier.id}", status_code=303)
     flash(request, "Supplier saved.")
     return RedirectResponse(f"/suppliers/{supplier.id}", status_code=303)
 
@@ -857,6 +912,76 @@ async def supplier_pricelist(request: Request, supplier_id: int, file: UploadFil
         path.unlink(missing_ok=True)
         flash(request, f"The price list could not be imported: {exc}", "bad")
     return RedirectResponse(f"/suppliers/{supplier.id}#pricelists", status_code=303)
+
+
+def code_parts(codes: list[str], size: int) -> list[list[str]]:
+    """Split a code list into files Keepa's Product Viewer takes in one paste."""
+    size = max(int(size), 1)
+    return [codes[start:start + size] for start in range(0, len(codes), size)]
+
+
+@app.get("/suppliers/{supplier_id}/keepa-codes.txt")
+def supplier_keepa_codes(supplier_id: int, part: int = 1, fresh: str = "", session: Session = DB):
+    """The supplier's UPC / EAN / ASIN codes, one per line, to paste into Keepa's Product Viewer."""
+    supplier = _supplier(session, supplier_id)
+    cfg = load_config()
+    days = cfg.rules.keepa_upload.max_age_days if fresh == "1" else None
+    parts = code_parts(keepa_codes_for_supplier(session, supplier.id, skip_fresh_days=days), cfg.rules.keepa_upload.codes_per_file)
+    if parts and not 1 <= part <= len(parts):
+        raise HTTPException(404, f"There are only {len(parts)} parts.")
+    chosen = parts[part - 1] if parts else []
+    suffix = f"-part{part}" if len(parts) > 1 else ""
+    return PlainTextResponse("\n".join(chosen) + ("\n" if chosen else ""), headers={
+        "Content-Disposition": f'attachment; filename="{supplier.slug}-keepa-codes{suffix}.txt"',
+    })
+
+
+@app.post("/settings/keepa", **POST)
+async def keepa_upload(request: Request, file: UploadFile = File(...), session: Session = DB, user: str = Depends(current_user)):
+    filename = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(file.filename or "keepa").name)[-120:]
+    if Path(filename).suffix.lower() not in {".csv", ".xlsx", ".xlsm", ".tsv", ".txt"}:
+        flash(request, "Upload the .csv or .xlsx file Keepa's Product Viewer exports.", "bad")
+        return RedirectResponse("/settings#keepa", status_code=303)
+    data = await file.read(MAX_KEEPA_UPLOAD_BYTES + 1)
+    if len(data) > MAX_KEEPA_UPLOAD_BYTES:
+        flash(request, "That file is over 50 MB. Export fewer products at a time and upload each file.", "bad")
+        return RedirectResponse("/settings#keepa", status_code=303)
+    folder = uploads_dir() / "keepa"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{dt.datetime.now():%Y%m%d-%H%M%S}_{filename}"
+    path.write_bytes(data)
+    try:
+        record = await run_in_threadpool(
+            import_keepa_export, session, path, load_config(), filename=filename, username=user, stored_path=str(path),
+        )
+        log_activity(session, user, "keepa_upload", "keepa_upload", record.id, f"{record.products} products from {filename}")
+        session.commit()
+        note = f" {record.skipped} rows had no ASIN or price and were skipped." if record.skipped else ""
+        flash(request, f"Loaded {record.products} products from {filename}.{note} Run the deal finder to use them.",
+              "warn" if record.skipped else "ok")
+    except KeepaExportError as exc:
+        session.rollback()
+        path.unlink(missing_ok=True)
+        flash(request, str(exc), "bad")
+    except Exception as exc:
+        session.rollback()
+        path.unlink(missing_ok=True)
+        log.exception("Keepa upload failed")
+        flash(request, f"The Keepa file could not be read: {exc}", "bad")
+    return RedirectResponse("/settings#keepa", status_code=303)
+
+
+@app.post("/settings/keepa/{upload_id}/delete", **POST)
+def keepa_upload_delete(request: Request, upload_id: int, session: Session = DB, user: str = Depends(current_user)):
+    record = session.get(KeepaUpload, upload_id)
+    if record is None:
+        raise HTTPException(404, "That upload no longer exists. Reload the page.")
+    filename = record.filename
+    delete_keepa_upload(session, upload_id)
+    log_activity(session, user, "keepa_upload_deleted", "keepa_upload", upload_id, filename)
+    session.commit()
+    flash(request, f"Removed {filename} and the Keepa data only it held.")
+    return RedirectResponse("/settings#keepa", status_code=303)
 
 
 @app.get("/brands", response_class=HTMLResponse)
@@ -968,6 +1093,7 @@ RULE_FIELDS: list[tuple[str, str, str, str]] = [
     ("spend_filter.max_min_order_cost", "Spend filter amount ($)", "float", ""),
     ("planner.max_weeks_of_stock", "Order planner: most weeks of stock in one item", "float", ""),
     ("planner.concentration_warning_pct", "Order planner: warn when one item takes more than (% of spend)", "float", ""),
+    ("keepa_upload.max_age_days", "Warn when uploaded Keepa data is older than (days)", "int", "Prices move. Export the codes from Keepa again before ordering."),
 ]
 COST_FIELDS: list[tuple[str, str, str, str]] = [
     ("sales_tax.has_resale_certificate", "We have a resale certificate", "bool", "When off, the prep center's state sales tax is added to every purchase."),
@@ -981,6 +1107,9 @@ COST_FIELDS: list[tuple[str, str, str, str]] = [
     ("reserves.defect_buffer_pct", "Defect and damage buffer (% of unit cost)", "float", ""),
     ("seller_plan.expected_monthly_units", "Units per month the $39.99 plan fee is spread over", "int", ""),
     ("scenario.pessimistic_time_multiplier", "Pessimistic case: time to sell multiplied by", "float", ""),
+    ("self_prep.supplies_per_unit", "Self-prep: supplies per unit ($)", "float", "Labels, bags, boxes and tape when we prep it ourselves."),
+    ("self_prep.labor_per_unit", "Self-prep: our time per unit ($)", "float", "0 leaves our own time out of the self-prep numbers."),
+    ("self_prep.sales_tax_pct", "Self-prep: our sales tax (%)", "float", "Only used while we have no resale certificate. Riverview, FL is 7.5%."),
     ("outreach.max_emails_per_hour", "Email limit per hour", "int", ""),
     ("outreach.max_emails_per_day", "Email limit per day", "int", ""),
     ("outreach.follow_up_after_days", "Remind me to follow up after (days)", "int", ""),
@@ -1015,14 +1144,10 @@ def _parse_fields(form, fields: list[tuple[str, str, str, str]]) -> tuple[dict[s
 def settings_page(request: Request, session: Session = DB):
     cfg = load_config()
     env = get_env()
-    try:
-        source_status = get_market_source().status() if env.mock_mode else {"source": "keepa", "note": "Key present; token status is read during a run."}
-    except Exception as exc:
-        source_status = {"source": "error", "note": str(exc)}
     return page(request, "settings.html", session, business=get_business(session), business_fields=list(BUSINESS_DEFAULTS),
                 rule_fields=[(d, l, k, h, _value(cfg.rules, d)) for d, l, k, h in RULE_FIELDS],
                 cost_fields=[(d, l, k, h, _value(cfg.costs, d)) for d, l, k, h in COST_FIELDS],
-                weights=cfg.rules.scoring.weights, fee_audit=audit_fees(cfg.fees), env=env, source_status=source_status,
+                weights=cfg.rules.scoring.weights, fee_audit=audit_fees(cfg.fees), env=env, keepa=keepa_upload_summary(session),
                 users=session.scalars(select(User).order_by(User.username)).all(),
                 auto=scheduler.status(session, cfg), keepa_load=keepa_load(session, cfg))
 
@@ -1033,7 +1158,7 @@ KEEPA_SMALLEST_PLAN_PER_DAY = 20 * 60 * 24   # the smallest Keepa plan refills a
 def keepa_load(session: Session, cfg) -> dict[str, Any]:
     """Rough Keepa token use of the automatic runs, to show beside the interval setting."""
     query = select(func.count(func.distinct(SupplierItem.code))).join(Supplier, SupplierItem.supplier_id == Supplier.id)
-    if not get_env().mock_mode:
+    if market_mode(session) != "sample":
         query = query.where(Supplier.is_sample.is_(False))
     codes = session.scalar(query) or 0
     per_run = estimate_tokens(codes, buybox=True, offers=None)

@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% import "_macros.html" as ui %}
 {% block title %}Deals{% endblock %}
-{% macro qs(overrides) %}{% set p = {'status': state.status, 'category': state.category, 'supplier': state.supplier, 'q': state.q, 'sort': state.sort, 'dir': state.dir, 'spend': state.spend, 'review': state.review, 'new': state.new} %}{% set _ = p.update(overrides) %}?{% for k, v in p.items() if v %}{{ k }}={{ v|urlencode }}{% if not loop.last %}&amp;{% endif %}{% endfor %}{% endmacro %}
+{% macro qs(overrides) %}{% set p = {'status': state.status, 'category': state.category, 'supplier': state.supplier, 'q': state.q, 'sort': state.sort, 'dir': state.dir, 'spend': state.spend, 'review': state.review, 'new': state.new, 'min_bought': state.min_bought} %}{% set _ = p.update(overrides) %}?{% for k, v in p.items() if v %}{{ k }}={{ v|urlencode }}{% if not loop.last %}&amp;{% endif %}{% endfor %}{% endmacro %}
 {% macro th(key, label, cls='r') %}<th class="{{ cls }}" {% if state.sort == key %}aria-sort="{{ 'ascending' if state.dir == 'asc' else 'descending' }}"{% endif %}><a href="{{ qs({'sort': key, 'dir': 'asc' if (state.sort == key and state.dir != 'asc') else 'desc'}) }}">{{ label }}{% if state.sort == key %} <span class="arrow">{{ '▲' if state.dir == 'asc' else '▼' }}</span>{% endif %}</a></th>{% endmacro %}
 {% block content %}
-{% set more_on = state.review or state.spend_limit %}
+{% set more_on = state.review or state.spend_limit or state.min_bought %}
 <div class="pagehead">
   <div>
     <h1>Deals</h1>
@@ -28,6 +28,7 @@
     <a href="{{ qs({'status': 'pass'}) }}" aria-current="{{ 'true' if state.status == 'pass' else 'false' }}">Pass<span class="n">{{ state.counts.pass }}</span></a>
     <a href="{{ qs({'status': 'fail'}) }}" aria-current="{{ 'true' if state.status == 'fail' else 'false' }}">Fail<span class="n">{{ state.counts.fail }}</span></a>
     <a href="{{ qs({'status': 'skip'}) }}" aria-current="{{ 'true' if state.status == 'skip' else 'false' }}">Skipped<span class="n">{{ state.counts.skip }}</span></a>
+    <a href="{{ qs({'status': 'self_prep'}) }}" aria-current="{{ 'true' if state.status == 'self_prep' else 'false' }}" title="Fails with a prep center, but the money works if we prep it ourselves">Self-prep winners<span class="n">{{ state.counts.self_prep }}</span></a>
     <a href="{{ qs({'status': 'all'}) }}" aria-current="{{ 'true' if state.status == 'all' else 'false' }}">All<span class="n">{{ state.counts.all }}</span></a>
   </nav>
   <form class="filters" method="get" action="/" data-autosubmit>
@@ -37,7 +38,7 @@
     <select name="category" aria-label="Category"><option value="">All categories</option>{% for key, cat in cfg.categories.items() %}<option value="{{ key }}" {{ 'selected' if state.category == key }}>{{ cat.label }}</option>{% endfor %}</select>
     <select name="supplier" aria-label="Supplier"><option value="">All suppliers</option>{% for sid, name in suppliers %}<option value="{{ sid }}" {{ 'selected' if state.supplier == sid|string }}>{{ name }}</option>{% endfor %}</select>
     <select name="sort" aria-label="Sort by">
-      {% for key, label in [('net_profit', 'Sort: net profit'), ('margin', 'Sort: net margin'), ('roi', 'Sort: ROI'), ('pess', 'Sort: if it goes badly'), ('score', 'Sort: score'), ('velocity', 'Sort: sales speed'), ('spend', 'Sort: smallest order first'), ('title', 'Sort: name')] %}<option value="{{ key }}" {{ 'selected' if state.sort == key }}>{{ label }}</option>{% endfor %}
+      {% for key, label in [('roi', 'Sort: ROI'), ('self_prep_roi', 'Sort: self-prep ROI'), ('bought', 'Sort: bought per month'), ('net_profit', 'Sort: net profit'), ('margin', 'Sort: net margin'), ('pess', 'Sort: if it goes badly'), ('score', 'Sort: score'), ('velocity', 'Sort: sales speed'), ('spend', 'Sort: smallest order first'), ('title', 'Sort: name')] %}<option value="{{ key }}" {{ 'selected' if state.sort == key }}>{{ label }}</option>{% endfor %}
     </select>
     <details class="more">
       <summary>More filters{% if more_on %} (on){% endif %}</summary>
@@ -52,6 +53,8 @@
           </select></label>
         <label>or a custom amount ($)
           <input type="text" inputmode="decimal" size="7" name="spend_custom" placeholder="2500"></label>
+        <label>Bought at least (a month, all sellers)
+          <input type="text" inputmode="numeric" size="6" name="min_bought" value="{{ state.min_bought }}" placeholder="300"></label>
         <button class="btn btn-small">Apply</button>
         <a class="small" href="/?status={{ state.status }}">Clear all</a>
       </div>
@@ -68,6 +71,8 @@
     {{ th('net_profit', 'Net profit / unit') }}
     {{ th('margin', 'Net margin') }}
     {{ th('roi', 'ROI') }}
+    {{ th('self_prep_roi', 'Self-prep ROI') }}
+    {{ th('bought', 'Bought / month') }}
     {{ th('pess', 'If it goes badly') }}
     <th>Where the sale price goes</th>
     {{ th('spend', 'Suggested buy') }}
@@ -96,6 +101,8 @@
       <td class="r"><span class="figure {{ 'neg' if d.net_profit < 0 else 'pos' }}">{{ d.net_profit|money }}</span></td>
       <td class="r num">{{ d.margin_pct|pct(1) }}</td>
       <td class="r num">{{ d.roi_pct|pct }}</td>
+      <td class="r num">{{ d.self_prep_roi_pct|pct }}{% if d.self_prep_pass and d.status != 'pass' %}<div><span class="chip chip-ok" title="Fails with a prep center, but clears the rules if we prep it ourselves">works self-prepped</span></div>{% endif %}</td>
+      <td class="r num">{% if d.monthly_sold %}{{ d.monthly_sold|num }}{% else %}<span class="muted" title="No sales estimate">?</span>{% endif %}</td>
       <td class="r num">{{ ui.signed(d.pess_profit) }}</td>
       <td>{{ ui.bar(d.econ.base) }}</td>
       <td class="r num">{{ d.qty_suggested|num }} units<div class="deal-meta">{{ (d.qty_suggested * d.landed_cost)|money(0) }}, {{ d.my_monthly_share|num }} a month</div></td>
@@ -108,9 +115,9 @@
         {% endif %}
       </td>
     </tr>
-    <tr class="detail-row" id="row-{{ d.id }}" hidden><td colspan="8" id="cell-{{ d.id }}"><span class="spinner" style="display:inline-block" aria-hidden="true"></span> Loading</td></tr>
+    <tr class="detail-row" id="row-{{ d.id }}" hidden><td colspan="10" id="cell-{{ d.id }}"><span class="spinner" style="display:inline-block" aria-hidden="true"></span> Loading</td></tr>
   {% else %}
-    <tr><td colspan="8"><div class="empty"><strong>No deals match these filters.</strong>
+    <tr><td colspan="10"><div class="empty"><strong>No deals match these filters.</strong>
       {% if state.counts.all == 0 %}Import a supplier price list under <a href="/suppliers">Suppliers</a>, then run the deal finder.{% else %}<a href="/?status={{ state.status }}">Clear the filters</a>, or look under another tab.{% endif %}</div></td></tr>
   {% endfor %}
   </tbody>
@@ -118,6 +125,6 @@
 </div>
 <div class="tablefoot">
   {{ ui.legend() }}
-  <p class="small muted">{% if total > deals|length %}Showing the first {{ deals|length }} of {{ total }}. {% endif %}Profit uses the 90-day average Buy Box price. "If it goes badly" uses the 90-day low and twice the time to sell.</p>
+  <p class="small muted">{% if total > deals|length %}Showing the first {{ deals|length }} of {{ total }}. {% endif %}Profit uses the 90-day average Buy Box price. "If it goes badly" uses the 90-day low and twice the time to sell. Self-prep ROI: we label and ship to Amazon ourselves, no prep-center fee. Bought / month: all sellers together, from Keepa.</p>
 </div>
 {% endblock %}

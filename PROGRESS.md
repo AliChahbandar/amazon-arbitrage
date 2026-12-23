@@ -88,3 +88,22 @@ Not verified, stated plainly:
 - 196 tests pass. Every dashboard page and action exercised against the running server.
 - Checked the Keepa adapter's calls against the installed `keepa` 1.6 package source (signatures, raw
   responses, token status). Still not run against the live API: no key yet.
+
+## Update (2026-12-23): Keepa Pro uploads, self-prep ROI, bought per month
+
+- **Keepa Pro exports.** They can be uploaded on Settings and become the market data when there is no API key.
+  Supplier pages offer "Codes for Keepa" downloads.
+  - Design: `docs/superpowers/specs/2026-12-23-keepa-upload-and-self-prep-design.md`.
+- **Self-prep economics** on every deal, and a "Self-prep winners" tab.
+- **Per-supplier "price includes shipping"**, on for Qogita.
+- **Deals table:** ROI is the default sort, and there is a sortable "Bought / month" column with a filter.
+- **Tests:** 229 pass.
+- **Checked on a copy of the real database:**
+  - All 24,157 Qogita codes come out as 3 download files.
+  - One uploaded row for the JM Solution snail mask switched the app to upload mode.
+  - A run over all 24,157 items took 0.6 s.
+  - The mask came out at 28% ROI with a prep center (fail) and 48.5% self-prepped (a self-prep winner).
+- **Not verified yet:**
+  - Keepa's real export column names. The reader matches columns by pattern and still has to be checked against
+    a real export.
+  - Whether Product Viewer accepts UPC/EAN lists.

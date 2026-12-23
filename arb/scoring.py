@@ -139,6 +139,21 @@ def build_flags(
             else f"Title contains '{hazmat_word}'. Needs dangerous-goods approval and costs more to fulfil.",
         ))
 
+    elif not market.hazmat_checked:
+        flags.append(Flag(
+            key="hazmat_unchecked", label="Hazmat not checked", level="info",
+            detail="The Keepa export had no hazmat column. Check the listing in Seller Central before buying.",
+        ))
+
+    if market.from_upload and market.last_update is not None:
+        age = (today - market.last_update.date()).days
+        if age > rules.keepa_upload.max_age_days:
+            flags.append(Flag(
+                key="keepa_old", label=f"Keepa data {age} days old", level="warn",
+                detail=f"Prices and sales come from a Keepa export uploaded {market.last_update:%b %d}. "
+                       "Export these codes from Keepa again before ordering.",
+            ))
+
     gated = is_gated_brand(market.brand, market.title, rules)
     if gated:
         flags.append(Flag(
@@ -227,6 +242,23 @@ def evaluate(market: MarketData, econ: DealEconomics, rules: Rules) -> tuple[str
     if t.require_pessimistic_profit and econ.pessimistic.net_profit <= 0:
         fail.append(f"Loses ${abs(econ.pessimistic.net_profit):.2f} per unit in the pessimistic case.")
     return ("fail", fail) if fail else ("pass", [])
+
+
+def self_prep_passes(status: str, econ: DealEconomics, rules: Rules) -> bool:
+    """Would the money work if we prepped it ourselves? Listing rules (skip) still apply."""
+    s = econ.self_prep
+    if status == "skip" or s is None:
+        return False
+    t = rules.thresholds
+    if s.net_profit < t.min_net_profit or s.roi_pct < t.min_roi_pct or s.margin_pct < t.min_margin_pct:
+        return False
+    if t.require_pessimistic_profit:
+        # same sale price and fees as the pessimistic case; only the prep, freight-in and tax lines differ
+        base = econ.base
+        saved = (base.prep_fees + base.freight_to_prep + base.sales_tax) - (s.prep_fees + s.freight_to_prep + s.sales_tax)
+        if econ.pessimistic.net_profit + saved <= 0:
+            return False
+    return True
 
 
 def _scale(value: float, zero: float, full: float) -> float:

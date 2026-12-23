@@ -37,22 +37,24 @@
     {{ bar(e.base, large=True) }}
     <div style="margin-top:8px">{{ legend() }}</div>
     <table class="breakdown">
-      <thead><tr><th></th><th class="r">90-day average</th><th class="r">Today</th><th class="r">Pessimistic</th><th class="r">If FBM</th></tr></thead>
+      {% set cols = scenario_columns(e) %}{% set keys = scenario_keys(e) %}
+      <thead><tr><th></th>{% for k, label in cols %}<th class="r">{{ label }}</th>{% endfor %}</tr></thead>
       <tbody>
-        <tr class="sale"><th scope="row">Sale price</th>{% for k in ['base','today','pessimistic','fbm'] %}<td class="r num">{{ e[k].sale_price|money }}</td>{% endfor %}</tr>
+        <tr class="sale"><th scope="row">Sale price</th>{% for k in keys %}<td class="r num">{{ e[k].sale_price|money }}</td>{% endfor %}</tr>
         {% for row in breakdown_rows(e) %}
         <tr><th scope="row">{{ row.label }}</th>{% for v in row['values'] %}<td class="r num">{% if v %}<span class="minus">{{ v|money }}</span>{% else %}<span class="muted">0</span>{% endif %}</td>{% endfor %}</tr>
         {% endfor %}
-        <tr class="total"><th scope="row">Net profit per unit</th>{% for k in ['base','today','pessimistic','fbm'] %}<td class="r num">{{ signed(e[k].net_profit) }}</td>{% endfor %}</tr>
-        <tr><th scope="row">Net margin</th>{% for k in ['base','today','pessimistic','fbm'] %}<td class="r num">{{ e[k].margin_pct|pct(1) }}</td>{% endfor %}</tr>
-        <tr><th scope="row">ROI on landed cost</th>{% for k in ['base','today','pessimistic','fbm'] %}<td class="r num">{{ e[k].roi_pct|pct(1) }}</td>{% endfor %}</tr>
-        <tr><th scope="row">Landed cost (cash out)</th>{% for k in ['base','today','pessimistic','fbm'] %}<td class="r num">{{ e[k].landed_cost|money }}</td>{% endfor %}</tr>
+        <tr class="total"><th scope="row">Net profit per unit</th>{% for k in keys %}<td class="r num">{{ signed(e[k].net_profit) }}</td>{% endfor %}</tr>
+        <tr><th scope="row">Net margin</th>{% for k in keys %}<td class="r num">{{ e[k].margin_pct|pct(1) }}</td>{% endfor %}</tr>
+        <tr><th scope="row">ROI on landed cost</th>{% for k in keys %}<td class="r num">{{ e[k].roi_pct|pct(1) }}</td>{% endfor %}</tr>
+        <tr><th scope="row">Landed cost (cash out)</th>{% for k in keys %}<td class="r num">{{ e[k].landed_cost|money }}</td>{% endfor %}</tr>
       </tbody>
     </table>
     <p class="small muted" style="margin-top:8px">
       Pessimistic: 90-day low price{% if e.seasonal_markdown_applied %} with a post-season markdown{% endif %}, {{ e.pessimistic.months_to_sell|num(1) }} months to sell instead of {{ e.base.months_to_sell|num(1) }}, high-end placement fee.
       {{ e.base.size_tier|replace('_', ' ')|capitalize }}, billed at {{ e.base.shipping_weight_lb|num(2) }} lb, {{ e.base.price_band|replace('_', ' ') }} price band.
       Fee card: {{ e.base.rate_cards|join(' then ') }}.
+      {% if e.self_prep %}If we prep it: no prep-center fee, {{ e.self_prep.prep_fees|money }} of our own supplies, and we ship to Amazon ourselves; our time is not counted.{% endif %}
     </p>
     {% for n in e.pessimistic.notes + e.base.notes %}{% if loop.first %}<ul class="small muted" style="margin:0;padding-left:18px">{% endif %}<li>{{ n }}</li>{% if loop.last %}</ul>{% endif %}{% endfor %}
     {% if e.official_fees %}<p class="small" style="margin-top:8px">Amazon's own estimate (SP-API): referral {{ e.official_fees.referral_fee|money }}, FBA {{ e.official_fees.fba_fee|money }}.</p>{% endif %}
@@ -90,7 +92,7 @@
 
     <h3 style="margin-top:16px">Buy quantity</h3>
     <dl class="kv">
-      <dt>Estimated sales</dt><dd>{% if m.monthly_sold %}{{ m.monthly_sold|num }} a month across all sellers{% else %}unknown{% endif %}</dd>
+      <dt>Bought last month</dt><dd>{% if m.monthly_sold %}{{ m.monthly_sold|num }} across all sellers{% if m.monthly_sold_source %} <span class="muted">({{ m.monthly_sold_source }})</span>{% endif %}{% else %}unknown{% endif %}</dd>
       <dt>My share</dt><dd>{{ d.my_monthly_share|num }} a month ({{ m.fba_offers if m.fba_offers is not none else '?' }} FBA offers + us)</dd>
       <dt>6 to 8 weeks of stock</dt><dd>{{ d.qty_low|num }} to {{ d.qty_high|num }} units</dd>
       <dt>Suggested order</dt><dd><strong>{{ d.qty_suggested|num }} units</strong>, about {{ (d.qty_suggested * d.landed_cost)|money(0) }} landed, {{ (d.months_to_sell * weeks_per_month)|num(1) }} weeks to sell</dd>

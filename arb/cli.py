@@ -30,10 +30,13 @@ def _money(value: float) -> str:
 
 
 def _mode_banner() -> None:
-    from .settings import get_env
+    from .sources.base import market_mode
 
-    if get_env().mock_mode:
-        typer.secho("MOCK MODE: no KEEPA_API_KEY in .env. Using built-in SAMPLE data, not real offers.", fg=typer.colors.YELLOW)
+    mode = market_mode()
+    if mode == "sample":
+        typer.secho("MOCK MODE: no KEEPA_API_KEY in .env and no Keepa upload. Using built-in SAMPLE data, not real offers.", fg=typer.colors.YELLOW)
+    elif mode == "upload":
+        typer.secho("Using Keepa exports uploaded on the Settings page (no KEEPA_API_KEY).", fg=typer.colors.CYAN)
 
 
 @app.command()
@@ -47,14 +50,14 @@ def run(
     from .db import init_db, session_scope
     from .models import Deal
     from .pipeline import ensure_sample_data, run_pipeline
-    from .settings import get_env
+    from .sources.base import market_mode
     from sqlalchemy import select
 
     _mode_banner()
     init_db()
     cfg = load_config()
     with session_scope() as session:
-        if get_env().mock_mode and ensure_sample_data(session):
+        if market_mode(session) == "sample" and ensure_sample_data(session):
             typer.echo("Loaded sample suppliers, price lists and watchlist.")
         result = run_pipeline(session, cfg, username="cli")
         typer.echo(
@@ -235,7 +238,12 @@ def doctor():
     from .paths import ROOT
 
     line((ROOT / ".env").exists() or None, ".env file present" if (ROOT / ".env").exists() else ".env missing: copy .env.example to .env")
-    line(True if not env.mock_mode else None, "Keepa key set: live data" if not env.mock_mode else "No KEEPA_API_KEY: running in MOCK MODE on sample data")
+    from .sources.base import market_mode
+
+    mode = market_mode()
+    mode_text = {"api": "Keepa key set: live data", "upload": "No KEEPA_API_KEY: using uploaded Keepa exports",
+                 "sample": "No KEEPA_API_KEY and no Keepa upload: running in MOCK MODE on sample data"}[mode]
+    line(True if mode != "sample" else None, mode_text)
     line(True if env.spapi_enabled else None, "SP-API enabled" if env.spapi_enabled else "SP-API off (fine until the seller account is live)")
     line(bool(env.session_secret) or None, "SESSION_SECRET set" if env.session_secret else f"SESSION_SECRET missing: `{run_hint('serve')}` will create one in .env")
     line(bool(env.user1_name and env.user1_password) or None, f"Login account 1: {env.user1_name or 'not set'}")

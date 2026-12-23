@@ -67,6 +67,7 @@ class Supplier(Base):
     verified: Mapped[str] = mapped_column(String(200), default="")              # what was checked, and when
     is_sample: Mapped[bool] = mapped_column(Boolean, default=False)
     is_seed: Mapped[bool] = mapped_column(Boolean, default=False)
+    price_includes_shipping: Mapped[bool] = mapped_column(Boolean, default=False)   # e.g. Qogita: delivered price
 
     status: Mapped[str] = mapped_column(String(30), default="not_contacted", index=True)
     follow_up_date: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
@@ -137,6 +138,41 @@ class SupplierItem(Base):
     supplier: Mapped[Supplier] = relationship()
 
 
+class KeepaUpload(Base):
+    """One Keepa Pro export uploaded by hand (Product Viewer > export)."""
+
+    __tablename__ = "keepa_uploads"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    filename: Mapped[str] = mapped_column(String(300))
+    stored_path: Mapped[str] = mapped_column(String(500), default="")
+    uploaded_by: Mapped[str] = mapped_column(String(80), default="")
+    uploaded_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, index=True)
+    rows_total: Mapped[int] = mapped_column(Integer, default=0)
+    products: Mapped[int] = mapped_column(Integer, default=0)
+    skipped: Mapped[int] = mapped_column(Integer, default=0)
+    missing: Mapped[Any] = mapped_column(JSON, default=list)   # fields the export had no column for
+
+
+class KeepaSnapshot(Base):
+    """The newest uploaded Keepa data for one Amazon listing."""
+
+    __tablename__ = "keepa_snapshots"
+    asin: Mapped[str] = mapped_column(String(12), primary_key=True)
+    upload_id: Mapped[int] = mapped_column(ForeignKey("keepa_uploads.id"), index=True)
+    captured_at: Mapped[dt.datetime] = mapped_column(DateTime, index=True)
+    monthly_sold: Mapped[int] = mapped_column(Integer, default=0)
+    market: Mapped[Any] = mapped_column(JSON)   # MarketData
+
+
+class KeepaCode(Base):
+    """UPC / EAN / ASIN -> listing, for the uploaded Keepa data. `match` is the code without leading zeros."""
+
+    __tablename__ = "keepa_codes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    match: Mapped[str] = mapped_column(String(20), index=True)
+    asin: Mapped[str] = mapped_column(ForeignKey("keepa_snapshots.asin"), index=True)
+
+
 class Run(Base):
     __tablename__ = "runs"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -178,6 +214,9 @@ class Deal(Base):
     pess_profit: Mapped[float] = mapped_column(Float, default=0.0)
     today_profit: Mapped[float] = mapped_column(Float, default=0.0)
     fbm_profit: Mapped[float] = mapped_column(Float, default=0.0)
+    self_prep_profit: Mapped[float] = mapped_column(Float, default=0.0)    # we prep ourselves, 90-day average price
+    self_prep_roi_pct: Mapped[float] = mapped_column(Float, default=0.0)
+    self_prep_pass: Mapped[bool] = mapped_column(Boolean, default=False)   # the money works only if we prep it
     sale_price: Mapped[float] = mapped_column(Float, default=0.0)      # 90-day average Buy Box
     price_today: Mapped[float] = mapped_column(Float, default=0.0)
     unit_cost: Mapped[float] = mapped_column(Float, default=0.0)       # per Amazon unit, pack adjusted

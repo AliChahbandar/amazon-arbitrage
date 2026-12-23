@@ -92,6 +92,7 @@ class ProfitInput(BaseModel):
     is_bundle: bool = False                # we have to bundle supplier units into one Amazon unit
     placement_estimate: str | None = None  # low | mid | high
     scenario: str = "base"
+    price_includes_shipping: bool = False  # the supplier's price already covers delivery to us or the prep center
 
     @property
     def dims(self) -> Dimensions:
@@ -117,6 +118,14 @@ def _finish(b: CostBreakdown) -> CostBreakdown:
     b.roi_pct = round(b.net_profit / b.landed_cost * 100, 1) if b.landed_cost > 0 else 0.0
     b.margin_pct = round(b.net_profit / b.sale_price * 100, 1) if b.sale_price > 0 else 0.0
     return b
+
+
+def _freight_in(inp: ProfitInput, cfg: Config) -> float:
+    """Supplier to prep center (or to us when we prep). Nothing when the supplier's price includes delivery."""
+    if inp.price_includes_shipping:
+        return 0.0
+    fr = cfg.costs.freight
+    return money(max(inp.weight_lb * fr.supplier_to_prep_per_lb, fr.supplier_to_prep_min_per_unit))
 
 
 def compute_profit(inp: ProfitInput, cfg: Config, *, prep: PrepCost | None = None) -> CostBreakdown:
@@ -151,7 +160,7 @@ def compute_profit(inp: ProfitInput, cfg: Config, *, prep: PrepCost | None = Non
         sales_tax = money(inp.unit_cost * prep.sales_tax_pct / 100.0)
 
     fr = costs.freight
-    freight_in = money(max(dims.weight_lb * fr.supplier_to_prep_per_lb, fr.supplier_to_prep_min_per_unit))
+    freight_in = _freight_in(inp, cfg)
     ship_out = money(max(dims.weight_lb * fr.prep_to_amazon_per_lb, fr.prep_to_amazon_min_per_unit))
 
     returns_pct = float(category.get("returns_reserve_pct", costs.reserves.returns_reserve_pct_default))
@@ -193,7 +202,6 @@ def compute_fbm(inp: ProfitInput, cfg: Config) -> CostBreakdown:
     category = cfg.category(inp.category_key)
     costs = cfg.costs
     dims = inp.dims
-    fr = costs.freight
     prep = prep_cost_per_unit(inp.prep_center_key or costs.default_prep_center, cfg)
     sales_tax = 0.0
     if not costs.sales_tax.has_resale_certificate and prep.sales_tax_pct:
@@ -206,7 +214,7 @@ def compute_fbm(inp: ProfitInput, cfg: Config) -> CostBreakdown:
         sales_tax=sales_tax,
         referral_fee=F.referral_fee(inp.sale_price, category),
         referral_pct=F.referral_pct(inp.sale_price, category),
-        freight_to_prep=money(max(dims.weight_lb * fr.supplier_to_prep_per_lb, fr.supplier_to_prep_min_per_unit)),
+        freight_to_prep=_freight_in(inp, cfg),
         fbm_shipping=money(costs.fbm.shipping_base + dims.weight_lb * costs.fbm.shipping_per_lb + costs.fbm.packaging_per_unit),
         fbm_handling=money(costs.fbm.handling_per_unit),
         returns_reserve=money(inp.sale_price * returns_pct / 100.0),
@@ -216,6 +224,22 @@ def compute_fbm(inp: ProfitInput, cfg: Config) -> CostBreakdown:
         notes=["FBM: we ship every order. No Prime badge, so expect a lower Buy Box share."],
     )
     return _finish(b)
+
+
+def self_prep_cost(cfg: Config) -> PrepCost:
+    """Our own prep: supplies (and our time, if a rate is set). Sales tax at our own county's rate."""
+    sp = cfg.costs.self_prep
+    return PrepCost(
+        center_key="self_prep", center_name=sp.location, base_fee=money(sp.labor_per_unit),
+        extras=money(sp.supplies_per_unit), total=money(sp.supplies_per_unit + sp.labor_per_unit),
+        sales_tax_pct=sp.sales_tax_pct,
+        notes=[] if sp.labor_per_unit else ["Self-prep: our own time is not counted."],
+    )
+
+
+def compute_self_prep(inp: ProfitInput, cfg: Config) -> CostBreakdown:
+    """FBA, but we label and pack ourselves and ship straight to Amazon: no prep-center fees."""
+    return compute_profit(inp.model_copy(update={"scenario": "self_prep"}), cfg, prep=self_prep_cost(cfg))
 
 
 class PrepComparison(BaseModel):
@@ -236,6 +260,7 @@ class DealEconomics(BaseModel):
     today: CostBreakdown               # today's Buy Box
     pessimistic: CostBreakdown         # 90-day low, slower sales, seasonal markdown
     fbm: CostBreakdown
+    self_prep: CostBreakdown | None = None   # 90-day average, we prep ourselves (None on deals stored before it existed)
     prep_comparison: list[PrepComparison] = []
     cheapest_prep_key: str | None = None
     cheapest_prep_gain: float = 0.0    # extra profit per unit vs the default center
@@ -266,14 +291,16 @@ def compute_economics(
     months_to_sell: float | None = None,
     is_bundle: bool = False,
     with_prep_comparison: bool = True,
+    price_includes_shipping: bool = False,
 ) -> DealEconomics:
-    """Base, today, pessimistic and FBM scenarios plus the prep-center comparison for one deal."""
+    """Base, today, pessimistic, FBM and self-prep scenarios plus the prep-center comparison for one deal."""
     costs = cfg.costs
     category = cfg.category(category_key)
     months = float(months_to_sell or costs.scenario.default_months_to_sell)
     common: dict[str, Any] = dict(
         unit_cost=unit_cost, category_key=category_key, length_in=dims.length_in, width_in=dims.width_in,
         height_in=dims.height_in, weight_lb=dims.weight_lb, sell_start=sell_start, is_bundle=is_bundle,
+        price_includes_shipping=price_includes_shipping,
     )
     base = compute_profit(ProfitInput(sale_price=price_avg90, months_to_sell=months, scenario="base", **common), cfg)
     today_price = price_today if price_today and price_today > 0 else price_avg90
@@ -297,6 +324,7 @@ def compute_economics(
     pessimistic.notes = notes + pessimistic.notes
 
     fbm = compute_fbm(ProfitInput(sale_price=price_avg90, months_to_sell=months, scenario="fbm", **common), cfg)
+    self_prep = compute_self_prep(ProfitInput(sale_price=price_avg90, months_to_sell=months, **common), cfg)
 
     comparison: list[PrepComparison] = []
     cheapest_key, gain = None, 0.0
@@ -326,6 +354,6 @@ def compute_economics(
             gain = money(best.net_profit - base.net_profit)
 
     return DealEconomics(
-        base=base, today=today, pessimistic=pessimistic, fbm=fbm, prep_comparison=comparison,
+        base=base, today=today, pessimistic=pessimistic, fbm=fbm, self_prep=self_prep, prep_comparison=comparison,
         cheapest_prep_key=cheapest_key, cheapest_prep_gain=gain, seasonal_markdown_applied=markdown,
     )

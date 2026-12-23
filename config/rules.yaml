@@ -6,6 +6,10 @@ schedule:                         # automatic runs while the dashboard is runnin
   pricelists_folder: pricelists   # a price list saved here as NAME.csv/.xlsx, with config/mappings/NAME.yaml, is imported when it changes
   write_reports: true             # refresh data/reports/ after each automatic run
 
+keepa_upload:                     # Keepa Pro exports uploaded by hand on the Settings page (instead of the API)
+  max_age_days: 7                 # older uploaded data gets a "Keepa data N days old" flag on each deal
+  codes_per_file: 10000           # "Codes for Keepa" on a supplier page splits bigger lists into parts
+
 thresholds:
   min_net_profit: 2.00            # dollars per unit
   min_roi_pct: 30.0

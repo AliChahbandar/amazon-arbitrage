@@ -30,7 +30,7 @@ from .db import get_or_create_supplier, get_setting, session_scope, set_setting
 from .models import Run, utcnow
 from .paths import ROOT, mappings_dir
 from .pipeline import ensure_sample_data, run_pipeline, run_slot
-from .settings import get_env
+from .sources.base import market_mode
 
 log = logging.getLogger("arb.scheduler")
 
@@ -172,7 +172,7 @@ class Scheduler:
             try:
                 with session_scope() as session:
                     notes = import_dropped_price_lists(session, cfg)
-                    if get_env().mock_mode:
+                    if market_mode(session) == "sample":
                         ensure_sample_data(session)
                     run = run_pipeline(session, cfg, username=AUTOMATIC)
                     if notes:

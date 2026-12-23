@@ -29,7 +29,9 @@ from .market import MarketData, from_keepa, normalize_code
 from .models import Deal, Run, Supplier, SupplierItem, utcnow
 from .paths import data_dir
 from .packsize import PackResolution, pack_adjusted_unit_cost, resolve_pack
-from .scoring import Flag, QuantityPlan, build_flags, evaluate, my_share_of_sales, score_deal, suggest_quantity
+from .scoring import (
+    Flag, QuantityPlan, build_flags, evaluate, my_share_of_sales, score_deal, self_prep_passes, suggest_quantity,
+)
 from .settings import get_env
 from .sources.base import MarketSource, get_market_source
 
@@ -47,6 +49,7 @@ class ItemInput(BaseModel):
     moq_units: int = 1
     pack_qty: int | None = None
     is_sample: bool = False
+    price_includes_shipping: bool = False
 
 
 class DealResult(BaseModel):
@@ -64,6 +67,7 @@ class DealResult(BaseModel):
     min_order_cost: float
     arrival: dt.date
     effective_monthly_sold: float | None = None
+    self_prep_pass: bool = False
 
 
 def misses_season(category: dict[str, Any], today: dt.date, arrival: dt.date) -> bool:
@@ -75,9 +79,11 @@ def misses_season(category: dict[str, Any], today: dt.date, arrival: dt.date) ->
     return in_season and arrival > cutoff
 
 
-def analyze(item: ItemInput, product: dict[str, Any], cfg: Config, today: dt.date | None = None) -> DealResult:
-    """Full analysis of one supplier item against one Amazon listing (a raw Keepa product)."""
-    return analyze_market(item, from_keepa(product, cfg), cfg, today)
+def analyze(item: ItemInput, product: dict[str, Any] | MarketData, cfg: Config, today: dt.date | None = None) -> DealResult:
+    """Full analysis of one supplier item against one Amazon listing: a raw Keepa API product, or market data
+    that is already decoded (uploaded Keepa exports)."""
+    market = product if isinstance(product, MarketData) else from_keepa(product, cfg)
+    return analyze_market(item, market, cfg, today)
 
 
 def analyze_market(item: ItemInput, market: MarketData, cfg: Config, today: dt.date | None = None) -> DealResult:
@@ -112,6 +118,7 @@ def analyze_market(item: ItemInput, market: MarketData, cfg: Config, today: dt.d
         dims=Dimensions(market.length_in, market.width_in, market.height_in, market.weight_lb),
         price_avg90=market.price_avg90, price_today=market.price_today, price_low90=market.price_low90,
         sell_start=arrival, months_to_sell=plan.months_to_sell, is_bundle=pack.needs_bundling,
+        price_includes_shipping=item.price_includes_shipping,
     )
     flags = build_flags(
         market, pack, econ, plan, cfg, supplier_title=item.title, supplier_brand=item.brand, today=today, arrival=arrival,
@@ -122,7 +129,7 @@ def analyze_market(item: ItemInput, market: MarketData, cfg: Config, today: dt.d
         item=item, market=market, pack=pack, econ=econ, plan=plan, flags=flags, status=status, reasons=reasons,
         score=score, score_parts=parts, unit_cost=unit_cost,
         min_order_cost=round(plan.min_order_units * econ.base.landed_cost, 2), arrival=arrival,
-        effective_monthly_sold=monthly,
+        effective_monthly_sold=monthly, self_prep_pass=self_prep_passes(status, econ, cfg.rules),
     )
 
 
@@ -161,6 +168,10 @@ def _apply(deal: Deal, result: DealResult, run_id: int | None) -> None:
     deal.pess_profit = result.econ.pessimistic.net_profit
     deal.today_profit = result.econ.today.net_profit
     deal.fbm_profit = result.econ.fbm.net_profit
+    if result.econ.self_prep is not None:
+        deal.self_prep_profit = result.econ.self_prep.net_profit
+        deal.self_prep_roi_pct = result.econ.self_prep.roi_pct
+    deal.self_prep_pass = result.self_prep_pass
     deal.sale_price = base.sale_price
     deal.price_today = result.market.price_today or 0.0
     deal.unit_cost = result.unit_cost
@@ -187,7 +198,7 @@ def _item_input(item: SupplierItem, supplier: Supplier, is_sample: bool) -> Item
     return ItemInput(
         supplier_id=supplier.id, supplier_name=supplier.name, code=item.code, title=item.title, brand=item.brand,
         each_cost=item.each_cost, case_pack=item.case_pack or 1, moq_units=item.moq_units or 1,
-        pack_qty=item.pack_qty, is_sample=is_sample,
+        pack_qty=item.pack_qty, is_sample=is_sample, price_includes_shipping=bool(supplier.price_includes_shipping),
     )
 
 
@@ -238,7 +249,7 @@ def run_pipeline(
     for tokens) never holds the database locked while the dashboard is in use.
     """
     cfg = cfg or load_config()
-    source = source or get_market_source()
+    source = source or get_market_source(session)
     today = today or dt.date.today()
     started = utcnow()
     errors: list[str] = []

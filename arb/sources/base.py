@@ -6,6 +6,8 @@ from __future__ import annotations
 import logging
 from typing import Any, Protocol
 
+from ..settings import get_env
+
 log = logging.getLogger("arb.sources")
 
 
@@ -22,15 +24,39 @@ class MarketSource(Protocol):
         ...
 
 
-def get_market_source() -> MarketSource:
-    """Keepa when a key is configured, otherwise the built-in sample data."""
-    from ..settings import get_env
-
+def market_mode(session: Any = None) -> str:
+    """Where market data comes from: 'api' (Keepa key), 'upload' (Keepa exports uploaded by hand) or 'sample'."""
     env = get_env()
-    if env.mock_mode:
-        from .mock import MockSource
+    if env.force_mock:
+        return "sample"
+    if env.keepa_api_key:
+        return "api"
+    from .keepa_upload import has_keepa_uploads
 
-        return MockSource()
-    from .keepa_source import KeepaSource
+    try:
+        if session is not None:
+            return "upload" if has_keepa_uploads(session) else "sample"
+        from ..db import session_scope
 
-    return KeepaSource(env.keepa_api_key, domain=env.keepa_domain)
+        with session_scope() as own:
+            return "upload" if has_keepa_uploads(own) else "sample"
+    except Exception as exc:   # no database yet
+        log.debug("Could not check for Keepa uploads: %s", exc)
+        return "sample"
+
+
+def get_market_source(session: Any = None) -> MarketSource:
+    """The Keepa API when a key is configured, else uploaded Keepa exports, else the built-in sample data."""
+    env = get_env()
+    mode = market_mode(session)
+    if mode == "api":
+        from .keepa_source import KeepaSource
+
+        return KeepaSource(env.keepa_api_key, domain=env.keepa_domain)
+    if mode == "upload":
+        from .keepa_upload import KeepaUploadSource
+
+        return KeepaUploadSource(session)
+    from .mock import MockSource
+
+    return MockSource()

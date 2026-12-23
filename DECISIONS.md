@@ -139,3 +139,14 @@ conservative option (higher costs, stricter filters). Dated 2026-11-26.
 | 85 | `run.cmd` and `setup.cmd` do on Windows what `./run` and `./setup.sh` do on a Mac. `.gitattributes` keeps shell scripts LF and batch files CRLF. The CLI's hints name the right one. | The project moved to a Windows computer, where `./run` cannot start. |
 | 86 | Sample price lists are written only when one is missing. | They are committed; rewriting the spreadsheet on every first run left a modified file in git. |
 | 87 | An email recorded as "sent by hand" cannot also be sent from the app. | It could have gone to the supplier twice. |
+
+## Keepa Pro uploads and self-prep (2026-12-23, on request)
+
+| # | Decision | Reason |
+|---|---|---|
+| 88 | Keepa Pro (website) exports uploaded on Settings are a market-data source. Order of use: API key, then uploads, then sample data. | Keepa Pro (€29/mo) loads about 36,000 products a day by hand, against about 9,600 a day for the €49 API plan. A one-off "analyze this file" button would have fought the hourly run and the sample data. |
+| 89 | Export columns are found by pattern, not exact name. A missing FBA count falls back to all new offers, and a missing hazmat column adds a "Hazmat not checked" flag. | Keepa's headers carry emoji and units, and a real export has not been seen yet. Counting all sellers gives a smaller, safer share of sales. |
+| 90 | The newest upload wins per ASIN. Codes match without leading zeros. A code on two listings goes to the better seller. Data older than 7 days is flagged. | A UPC, its 13- or 14-digit GTIN and the EAN all have to find the listing. Prices move, so old numbers have to look old. |
+| 91 | Self-prep is an extra column, not a switch: supplies $0.15 a unit, our time $0, Florida tax 7.5% only without a resale certificate. Pass/fail, score and quantity stay on prep-center costs. A "Self-prep winners" tab lists deals that only work self-prepped. | The team wants the best ROI with a prep center first, and self-prep only for small orders where it is worth it. The JM mask only works self-prepped. |
+| 92 | Per-supplier "price includes shipping" sets freight from that supplier to $0 in every scenario. It is on for Qogita. | Qogita's prices are delivered. Charging freight on top understated its ROI by about $0.30 a unit. |
+| 93 | The deals page sorts by ROI by default and shows "Bought / month" (all sellers) with a sort and a minimum filter. | The team asked to find the best ROI and products that sell very often. |

@@ -192,6 +192,10 @@ ADDED_COLUMNS = [
     ("outreach_emails", "deal_title", "VARCHAR(400) DEFAULT ''"),
     ("runs", "new_pass", "INTEGER DEFAULT 0"),
     ("deals", "passing_since", "DATETIME"),
+    ("deals", "self_prep_profit", "FLOAT DEFAULT 0"),
+    ("deals", "self_prep_roi_pct", "FLOAT DEFAULT 0"),
+    ("deals", "self_prep_pass", "BOOLEAN DEFAULT 0"),
+    ("suppliers", "price_includes_shipping", "BOOLEAN DEFAULT 0"),
 ]
 
 

@@ -119,6 +119,30 @@ mapping from the file's headers; `--save-mapping NAME` saves the guess so you ca
 `config/mappings/_template.yaml` to write one by hand. A row with a bad UPC or a missing cost is skipped
 and listed with its row number; it never stops the import.
 
+### Keepa data without the API (Keepa Pro website)
+
+No `KEEPA_API_KEY`? Use a Keepa Pro export instead (Keepa Pro's Product Viewer handles about 36,000 products a day):
+
+1. On a supplier's page, click **Codes for Keepa**. Big lists come in parts of 10,000.
+2. Paste the codes into Keepa's Product Viewer, then export the table as CSV or Excel. Keep these columns
+   visible: Buy Box current and 90 days avg., Sales Rank, Bought in past month, offer counts, ASIN, Product
+   Codes (UPC and EAN) and the package size and weight.
+3. Upload the file on **Settings > Keepa data uploaded by hand**, then press "Run the deal finder".
+
+Once any upload exists and there is no API key, the app uses the uploaded data instead of sample data. The
+newest upload wins for each product. Deals built on data older than 7 days get a "Keepa data N days old"
+flag. An API key, if one is added later, takes over.
+
+### Self-prep and bought per month
+
+- **Self-prep ROI.** Every deal also shows what it makes if we label and ship to Amazon ourselves, with no
+  prep-center fee: supplies $0.15 a unit, our time not counted. Change both on Settings.
+- **Self-prep winners tab.** It lists deals that fail with a prep center but pass when self-prepped.
+- **Pass/fail stays on prep-center costs.**
+- **"Price includes shipping to us"** on a supplier page (on for Qogita) sets freight from that supplier to $0.
+- **The deals page sorts by ROI by default.**
+- **Bought / month** (all sellers, from Keepa) can be sorted, and filtered under More filters.
+
 ### Watchlist
 
 A CSV with columns `code,cost,notes` (UPC or ASIN). The sample one is `data/sample/watchlist.csv`.

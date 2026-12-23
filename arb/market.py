@@ -51,7 +51,9 @@ class MarketData(BaseModel):
     package_quantity: int | None = None
     is_hazmat: bool = False
     hazmat_type: str | None = None
+    hazmat_checked: bool = True         # False when the data had no hazmat field (some Keepa exports)
     last_update: dt.datetime | None = None
+    from_upload: bool = False           # from a Keepa Pro export uploaded by hand, not the API
     is_sample: bool = False
 
 
