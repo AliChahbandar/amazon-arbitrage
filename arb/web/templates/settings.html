@@ -54,10 +54,35 @@
   </form>
 
   <div>
+    <form class="panel" method="post" action="/settings/schedule" id="schedule">
+      <h3>Automatic runs</h3>
+      <p class="small muted">The deal finder re-checks every supplier item on its own while the dashboard is running. It only looks; nothing is bought or emailed.</p>
+      <input type="hidden" name="csrf_token" value="{{ csrf }}">
+      <div class="schedule-status small">
+        {% if auto.disabled_by_env %}<span class="chip chip-warn">off</span> Turned off for this computer with <code>ARB_SCHEDULER=off</code> in <code>.env</code>.
+        {% elif not auto.enabled %}<span class="chip">off</span> Runs only when you press "Run the deal finder".
+        {% elif auto.running %}<span class="chip chip-ok">running now</span>
+        {% elif auto.active %}<span class="chip chip-ok">on</span> Next run {{ 'in under a minute' if auto.due_now else 'at ' ~ (auto.next_due|when) }}.
+        {% else %}<span class="chip chip-warn">waiting</span> Starts with the dashboard (<code>./run serve</code>).{% endif %}
+        {% if auto.last_auto %}<br>Last automatic run {{ auto.last_auto.started_at|nicedate }}: {{ auto.last_auto.deals_pass }} passing, {{ auto.last_auto.new_pass or 0 }} new.{% endif %}
+        {% if auto.last_error %}<br><span class="neg">Last automatic run failed: {{ auto.last_error }}</span>{% endif %}
+      </div>
+      <label class="check field"><input type="checkbox" name="enabled" value="1" {{ 'checked' if auto.enabled }}> <span>Look for deals automatically</span></label>
+      <div class="field"><label for="every_minutes">Minutes between runs</label><input id="every_minutes" name="every_minutes" type="number" step="1" min="15" max="1440" value="{{ auto.every_minutes }}" style="width:110px" required><div class="hint">60 is once an hour. 15 to 1440.</div></div>
+      <p class="small muted load-note">
+        {% if keepa_load.codes %}Each run looks up {{ keepa_load.codes|num }} product codes, about {{ keepa_load.per_run|num }} Keepa tokens, so {{ keepa_load.per_day|num }} a day at this interval{% if mock_mode %} once real data is on{% endif %}.
+        The smallest Keepa plan refills about {{ keepa_load.smallest_plan_per_day|num }} a day.
+        {% if keepa_load.over %}<strong>That is more than the smallest plan covers</strong>: runs will wait for tokens and take longer, and the next run starts when the last one ends. A longer interval or a bigger plan fixes it.{% else %}That fits.{% endif %}
+        {% else %}No supplier items yet, so runs cost no Keepa tokens.{% endif %}
+        Price lists saved in <code>{{ auto.folder.name }}/</code> as <code>NAME.csv</code> or <code>NAME.xlsx</code>, with a mapping at <code>config/mappings/NAME.yaml</code>, are imported before each run when they change.
+      </p>
+      <button class="btn btn-primary">Save automatic runs</button>
+    </form>
+
     <div class="panel">
       <h3>Data sources</h3>
       <dl class="kv">
-        <dt>Market data</dt><dd>{% if mock_mode %}<span class="chip chip-warn">sample data</span> <code>ARB_FORCE_MOCK=true</code> in <code>.env</code>.{% elif no_market_data %}<span class="chip chip-warn">none</span> No Keepa export and no Keepa key, so no prices or deals.{% elif source_status.source == 'keepa_export' %}<span class="chip chip-ok">Keepa Pro exports</span> {{ source_status.note }}{% else %}<span class="chip chip-ok">Keepa API</span> live data.{% endif %}</dd>
+        <dt>Market data</dt><dd>{% if market_mode == 'api' %}<span class="chip chip-ok">Keepa API</span> live data.{% elif market_mode == 'upload' %}<span class="chip chip-ok">Keepa uploads</span> from the exports below.{% elif market_mode == 'sample' %}<span class="chip chip-warn">sample data</span> <code>ARB_FORCE_MOCK=true</code> in <code>.env</code>: every product and price is invented.{% else %}<span class="chip chip-warn">none</span> No Keepa key and no Keepa upload, so no prices or deals. Upload a Keepa export below.{% endif %}</dd>
         <dt>Amazon SP-API</dt><dd>{% if env.spapi_enabled %}<span class="chip chip-ok">on</span>{% else %}<span class="chip">off</span> Turn on once the seller account is live (<code>docs/SPAPI_SETUP.md</code>).{% endif %}</dd>
         <dt>Email sending</dt><dd>{% if env.smtp_configured %}<span class="chip chip-ok">ready</span> from {{ env.smtp_from_email }}{% else %}<span class="chip">not set up</span> Drafts can still be copied and sent by hand.{% endif %}</dd>
         <dt>Cookies</dt><dd>{% if env.https_only %}Secure (HTTPS only){% else %}Local mode. Set <code>HTTPS_ONLY=true</code> when hosted.{% endif %}</dd>
@@ -77,6 +102,28 @@
       <p class="small muted" style="margin-top:8px">Accounts: {% for u in users %}{{ u.username }} (last sign-in {{ u.last_login|nicedate or 'never' }}){% if not loop.last %}, {% endif %}{% endfor %}. Once both of us have changed our passwords, delete the two password lines from <code>.env</code>.</p>
     </form>
   </div>
+</div>
+
+<div class="panel" id="keepa" style="margin-top:14px">
+  <h3>Keepa data uploaded by hand</h3>
+  <p class="small muted">For Keepa Pro (the website) instead of the API. On a supplier's page, download "Codes for Keepa" and paste them into Keepa's Product Viewer. Then export the table as CSV or Excel and upload it here. Keep these columns visible: Buy Box current and 90 days avg., Sales Rank, Bought in past month, offer counts, ASIN, Product Codes (UPC and EAN) and the package size and weight. Then press "Run the deal finder".{% if market_mode == 'api' %} <strong>A Keepa API key is set, so the deal finder uses the API and ignores these uploads.</strong>{% endif %}</p>
+  <form class="row" method="post" action="/settings/keepa" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf }}">
+    <div class="field" style="margin:0"><label for="keepa-file">Upload a Keepa export</label><input id="keepa-file" type="file" name="file" accept=".csv,.xlsx,.xlsm,.tsv,.txt" required></div>
+    <button class="btn btn-primary">Upload</button>
+  </form>
+  {% if keepa.products %}
+  <p class="small" style="margin-top:8px">Holding Keepa data for <strong>{{ keepa.products|num }} Amazon products</strong>, uploaded {{ keepa.oldest|nicedate }}{% if keepa.newest != keepa.oldest %} to {{ keepa.newest|nicedate }}{% endif %}. Data older than {{ cfg.rules.keepa_upload.max_age_days }} days is flagged on each deal.</p>
+  {% endif %}
+  {% if keepa.uploads %}
+  <table class="breakdown" style="margin-top:8px"><thead><tr><th>File</th><th>By</th><th class="r">Products</th><th class="r">Still used</th><th></th></tr></thead><tbody>
+  {% for u in keepa.uploads %}
+    <tr><th scope="row">{{ u.filename }}<div class="deal-meta">{{ u.uploaded_at|nicedate }}{% if u.skipped %}, {{ u.skipped }} rows skipped{% endif %}{% if u.missing and ('bought' in u.missing or 'fba_offers' in u.missing or 'weight' in u.missing) %}. Missing: {{ u.missing|select('in', ['bought', 'fba_offers', 'weight', 'bb_avg90', 'hazmat'])|map('replace', 'bb_avg90', 'Buy Box 90 days avg.')|map('replace', 'fba_offers', 'FBA offer count')|map('replace', 'bought', 'Bought in past month')|map('replace', 'weight', 'package size')|join(', ') }}{% endif %}</div></th>
+      <td>{{ u.uploaded_by }}</td><td class="r num">{{ u.products|num }}</td><td class="r num">{{ keepa.held.get(u.id, 0)|num }}</td>
+      <td><form method="post" action="/settings/keepa/{{ u.id }}/delete"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-small">Remove</button></form></td></tr>
+  {% endfor %}
+  </tbody></table>
+  {% endif %}
 </div>
 
 <h2 id="fees">Amazon fee sources</h2>

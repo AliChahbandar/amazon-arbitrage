@@ -6,10 +6,17 @@ problems are collected on the Run record.
 from __future__ import annotations
 
 import datetime as dt
-import re
 import logging
+import re
+import threading
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
+
+try:  # file lock between processes; not available on Windows, where the thread lock still applies
+    import fcntl
+except ImportError:  # pragma: no cover
+    fcntl = None  # type: ignore[assignment]
 
 from pydantic import BaseModel
 from sqlalchemy import delete, select
@@ -21,8 +28,12 @@ from .fees import Dimensions, _as_date
 from .margin import DealEconomics, compute_economics
 from .market import MarketData, from_keepa, normalize_code
 from .models import Deal, Run, Supplier, SupplierItem, utcnow
+from .paths import data_dir
 from .packsize import PackResolution, pack_adjusted_unit_cost, resolve_pack
-from .scoring import Flag, QuantityPlan, build_flags, evaluate, my_share_of_sales, score_deal, suggest_quantity
+from .scoring import (
+    Flag, QuantityPlan, build_flags, evaluate, fast_seller_flag, my_share_of_sales, score_deal, self_prep_passes,
+    suggest_quantity,
+)
 from .settings import get_env
 from .sources.base import MarketSource, get_market_source
 
@@ -40,6 +51,7 @@ class ItemInput(BaseModel):
     moq_units: int = 1
     pack_qty: int | None = None
     is_sample: bool = False
+    price_includes_shipping: bool = False
 
 
 class DealResult(BaseModel):
@@ -57,6 +69,7 @@ class DealResult(BaseModel):
     min_order_cost: float
     arrival: dt.date
     effective_monthly_sold: float | None = None
+    self_prep_pass: bool = False
 
 
 def misses_season(category: dict[str, Any], today: dt.date, arrival: dt.date) -> bool:
@@ -72,9 +85,15 @@ _NOT_FOR_SALE = re.compile(r"\b(?:testers?|samples?|complimentary|not for (?:re)
 
 
 def analyze(item: ItemInput, product: dict[str, Any] | MarketData, cfg: Config, today: dt.date | None = None) -> DealResult:
-    """Full analysis of one supplier item against one Amazon listing (a raw Keepa product or ready MarketData)."""
-    today = today or dt.date.today()
+    """Full analysis of one supplier item against one Amazon listing: a raw Keepa API product, or market data
+    that is already decoded (uploaded Keepa exports)."""
     market = product if isinstance(product, MarketData) else from_keepa(product, cfg)
+    return analyze_market(item, market, cfg, today)
+
+
+def analyze_market(item: ItemInput, market: MarketData, cfg: Config, today: dt.date | None = None) -> DealResult:
+    """Full analysis of one supplier item against already-decoded market data."""
+    today = today or dt.date.today()
     if not market.price_avg90 or market.price_avg90 <= 0:
         raise ValueError(f"no price history for {market.asin or item.code}")
 
@@ -104,6 +123,7 @@ def analyze(item: ItemInput, product: dict[str, Any] | MarketData, cfg: Config, 
         dims=Dimensions(market.length_in, market.width_in, market.height_in, market.weight_lb),
         price_avg90=market.price_avg90, price_today=market.price_today, price_low90=market.price_low90,
         sell_start=arrival, months_to_sell=plan.months_to_sell, is_bundle=pack.needs_bundling,
+        price_includes_shipping=item.price_includes_shipping,
     )
     flags = build_flags(
         market, pack, econ, plan, cfg, supplier_title=item.title, supplier_brand=item.brand, today=today, arrival=arrival,
@@ -114,30 +134,15 @@ def analyze(item: ItemInput, product: dict[str, Any] | MarketData, cfg: Config, 
         reasons = [f"'{not_for_sale.group(0)}' in the title: Amazon does not allow testers, samples or "
                    f"not-for-resale items to be sold as new."] + (reasons if status == "skip" else [])
         status = "skip"
+    if status == "pass" and (fast := fast_seller_flag(market, econ, cfg.rules)):
+        flags.append(fast)
     score, parts = score_deal(market, econ, plan, cfg.rules)
     return DealResult(
         item=item, market=market, pack=pack, econ=econ, plan=plan, flags=flags, status=status, reasons=reasons,
         score=score, score_parts=parts, unit_cost=unit_cost,
         min_order_cost=round(plan.min_order_units * econ.base.landed_cost, 2), arrival=arrival,
-        effective_monthly_sold=monthly,
+        effective_monthly_sold=monthly, self_prep_pass=self_prep_passes(status, econ, cfg.rules, market),
     )
-
-
-def analyze_best(item: ItemInput, found: Any, cfg: Config, today: dt.date | None = None) -> DealResult:
-    """One barcode can match several Amazon listings (a single and its multipacks, or a duplicate listing).
-    Analyse each and keep the best: a passing deal first, then the highest score."""
-    if not isinstance(found, list):
-        return analyze(item, found, cfg, today)
-    results: list[DealResult] = []
-    problems: list[str] = []
-    for product in found:
-        try:
-            results.append(analyze(item, product, cfg, today))
-        except Exception as exc:
-            problems.append(str(exc))
-    if not results:
-        raise ValueError("; ".join(dict.fromkeys(problems))[:300] or "no usable Amazon listing")
-    return max(results, key=lambda r: (r.status == "pass", r.score))
 
 
 def quick_check(
@@ -153,7 +158,7 @@ def quick_check(
         return None
     item = ItemInput(code=code, each_cost=cost, case_pack=case_pack, moq_units=moq_units, pack_qty=pack_qty,
                      supplier_name="Quick check", is_sample=source.is_mock)
-    return analyze_best(item, found[code], cfg, today)
+    return analyze(item, found[code], cfg, today)
 
 
 def _apply(deal: Deal, result: DealResult, run_id: int | None) -> None:
@@ -175,6 +180,10 @@ def _apply(deal: Deal, result: DealResult, run_id: int | None) -> None:
     deal.pess_profit = result.econ.pessimistic.net_profit
     deal.today_profit = result.econ.today.net_profit
     deal.fbm_profit = result.econ.fbm.net_profit
+    if result.econ.self_prep is not None:
+        deal.self_prep_profit = result.econ.self_prep.net_profit
+        deal.self_prep_roi_pct = result.econ.self_prep.roi_pct
+    deal.self_prep_pass = result.self_prep_pass
     deal.sale_price = base.sale_price
     deal.price_today = result.market.price_today or 0.0
     deal.unit_cost = result.unit_cost
@@ -201,8 +210,41 @@ def _item_input(item: SupplierItem, supplier: Supplier, is_sample: bool) -> Item
     return ItemInput(
         supplier_id=supplier.id, supplier_name=supplier.name, code=item.code, title=item.title, brand=item.brand,
         each_cost=item.each_cost, case_pack=item.case_pack or 1, moq_units=item.moq_units or 1,
-        pack_qty=item.pack_qty, is_sample=is_sample,
+        pack_qty=item.pack_qty, is_sample=is_sample, price_includes_shipping=bool(supplier.price_includes_shipping),
     )
+
+
+# ------------------------------------------------------------------ one run at a time
+_THREAD_LOCK = threading.Lock()
+
+
+@contextmanager
+def run_slot(*, blocking: bool = False) -> Iterator[bool]:
+    """Yield True when this caller may run the deal finder now.
+
+    Only one run happens at a time, across threads (the dashboard and its scheduler) and across processes
+    (`./run serve` and `./run watch`). With blocking=False a busy slot yields False straight away.
+    """
+    if not _THREAD_LOCK.acquire(blocking=blocking):
+        yield False
+        return
+    handle = None
+    try:
+        if fcntl is not None:
+            handle = open(data_dir() / "run.lock", "a+")
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+            except BlockingIOError:
+                handle.close()
+                handle = None
+                yield False
+                return
+        yield True
+    finally:
+        if handle is not None:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+            handle.close()
+        _THREAD_LOCK.release()
 
 
 def run_pipeline(
@@ -213,21 +255,21 @@ def run_pipeline(
     today: dt.date | None = None,
     username: str = "cli",
 ) -> Run:
-    """Analyse every supplier item and store the results. Review decisions on existing deals are kept."""
+    """Analyse every supplier item and store the results. Review decisions on existing deals are kept.
+
+    All market lookups happen before the first database write, so a long Keepa run (which can wait minutes
+    for tokens) never holds the database locked while the dashboard is in use.
+    """
     cfg = cfg or load_config()
-    source = source or get_market_source()
+    source = source or get_market_source(session)
     today = today or dt.date.today()
-    run = Run(source=source.name, triggered_by=username)
-    session.add(run)
-    session.flush()
+    started = utcnow()
     errors: list[str] = []
 
     rows = session.execute(select(SupplierItem, Supplier).join(Supplier, SupplierItem.supplier_id == Supplier.id)).all()
     if not source.is_mock:
         # real data: sample suppliers and their deals drop out as soon as a Keepa key is present
         rows = [(item, supplier) for item, supplier in rows if not supplier.is_sample]
-        session.execute(delete(Deal).where(Deal.is_sample.is_(True)))
-    run.items_total = len(rows)
 
     codes = list(dict.fromkeys(item.code for item, _ in rows))
     try:
@@ -237,53 +279,71 @@ def run_pipeline(
         errors.append(f"Market lookup failed: {exc}")
         products = {}
 
-    existing = {(d.supplier_id, d.code): d for d in session.scalars(select(Deal)).all()}
-    seen: set[tuple[int, str]] = set()
-    passing: list[tuple[SupplierItem, Supplier, Deal]] = []
+    results: dict[tuple[int, str], tuple[SupplierItem, Supplier, DealResult]] = {}
     not_found = 0
-
     for item, supplier in rows:
-        key = (supplier.id, item.code)
         try:
             product = products.get(item.code)
             if product is None:
                 not_found += 1
                 continue
-            result = analyze_best(_item_input(item, supplier, supplier.is_sample or source.is_mock), product, cfg, today)
-            deal = existing.get(key)
-            if deal is None:
-                deal = Deal(supplier_id=supplier.id, code=item.code)
-                session.add(deal)
-                existing[key] = deal
-            _apply(deal, result, run.id)
-            seen.add(key)
-            if result.status == "pass":
-                passing.append((item, supplier, deal))
+            result = analyze(_item_input(item, supplier, supplier.is_sample or source.is_mock), product, cfg, today)
+            results[(supplier.id, item.code)] = (item, supplier, result)
         except Exception as exc:
             log.warning("Item %s from %s failed: %s", item.code, supplier.name, exc)
             errors.append(f"{supplier.name} / {item.code}: {exc}")
 
     # Second, more expensive pass: live offer counts only for deals that already passed (saves Keepa tokens).
-    if passing and not source.is_mock:
+    passing_keys = [key for key, (_, _, result) in results.items() if result.status == "pass"]
+    if passing_keys and not source.is_mock:
         try:
-            refined = source.lookup([item.code for item, _, _ in passing], with_offers=True)
+            refined = source.lookup(list(dict.fromkeys(key[1] for key in passing_keys)), with_offers=True)
         except Exception as exc:
             errors.append(f"Offer refinement failed: {exc}")
             refined = {}
-        for item, supplier, deal in passing:
+        for key in passing_keys:
+            item, supplier, _ = results[key]
             product = refined.get(item.code)
             if product is None:
                 continue
             try:
-                _apply(deal, analyze_best(_item_input(item, supplier, False), product, cfg, today), run.id)
+                results[key] = (item, supplier, analyze(_item_input(item, supplier, False), product, cfg, today))
             except Exception as exc:
                 errors.append(f"{supplier.name} / {item.code} (offers): {exc}")
 
-    _apply_spapi(session, [deal for _, _, deal in passing if deal.status == "pass"], errors)
+    # ---- database writes start here
+    run = Run(source=source.name, triggered_by=username, started_at=started, items_total=len(rows))
+    session.add(run)
+    session.flush()
+    if not source.is_mock:
+        session.execute(delete(Deal).where(Deal.is_sample.is_(True)))
 
-    # deals whose supplier line disappeared or is no longer found are removed
+    existing = {(d.supplier_id, d.code): d for d in session.scalars(select(Deal)).all()}
+    now = utcnow()
+    new_pass = 0
+    passing: list[Deal] = []
+    for key, (_, _, result) in results.items():
+        deal = existing.get(key)
+        if deal is None:
+            deal = Deal(supplier_id=key[0], code=key[1])
+            session.add(deal)
+            existing[key] = deal
+        new_pass += _track_passing(deal, result, now)
+        if result.status == "pass":
+            passing.append(deal)
+        _apply(deal, result, run.id)
+
+    _apply_spapi(session, [deal for deal in passing if deal.status == "pass"], errors)
+
+    # A deal whose supplier line is gone is removed. One whose line is still there but could not be looked up this
+    # time (Keepa down, out of tokens, a bad answer) keeps its last numbers and the team's review, with a warning.
+    on_price_lists = {(supplier.id, item.code) for item, supplier in rows}
     for key, deal in existing.items():
-        if key not in seen and deal.id is not None:
+        if key in results or deal.id is None:
+            continue
+        if key in on_price_lists:
+            _mark_stale(deal)
+        else:
             session.delete(deal)
 
     session.flush()
@@ -291,12 +351,74 @@ def run_pipeline(
     run.deals_total = len(deals)
     run.deals_pass = sum(1 for d in deals if d.status == "pass")
     run.not_found = not_found
+    run.new_pass = new_pass
     errors.extend(getattr(source, "errors", []) or [])
     run.errors = errors[:300]
     run.finished_at = utcnow()
-    log.info("Run %s: %s items, %s deals, %s pass, %s not found, %s errors",
-             run.id, run.items_total, run.deals_total, run.deals_pass, not_found, len(errors))
+    log.info("Run %s: %s items, %s deals, %s pass (%s new), %s not found, %s errors",
+             run.id, run.items_total, run.deals_total, run.deals_pass, new_pass, not_found, len(errors))
     return run
+
+
+def _track_passing(deal: Deal, result: DealResult, now: dt.datetime) -> bool:
+    """Keep `passing_since` current. Returns True when the deal starts passing now. Call before `_apply`."""
+    if result.status != "pass":
+        deal.passing_since = None
+        return False
+    if deal.status != "pass" or deal.passing_since is None:
+        deal.passing_since = now
+        return True
+    return False
+
+
+def rescore_deals(session: Session, cfg: Config | None = None, *, today: dt.date | None = None) -> int:
+    """Re-price every stored deal from the market data saved with it, after a settings change.
+
+    Nothing is looked up: a Keepa run spends tokens and can wait minutes for them, which saving a setting must not
+    do. Prices, offers and sales stay as of the last run; costs, fees, filters and scores follow the new settings.
+    Returns how many deals were recalculated.
+    """
+    cfg = cfg or load_config()
+    today = today or dt.date.today()
+    rows = session.execute(select(SupplierItem, Supplier).join(Supplier, SupplierItem.supplier_id == Supplier.id)).all()
+    lines = {(supplier.id, item.code): (item, supplier) for item, supplier in rows}
+    now = utcnow()
+    done = 0
+    for deal in session.scalars(select(Deal)).all():
+        line = lines.get((deal.supplier_id, deal.code))
+        if line is None or not deal.market:
+            continue
+        item, supplier = line
+        try:
+            market = MarketData.model_validate(deal.market)
+            result = analyze_market(_item_input(item, supplier, deal.is_sample), market, cfg, today)
+        except Exception as exc:  # one bad deal never stops the rest
+            log.warning("Could not recalculate %s from %s: %s", deal.code, deal.supplier_name, exc)
+            continue
+        # what the last real run added on top of the analysis stays until the next real run
+        official = {k: v for k, v in (deal.econ or {}).items() if k in ("official_fees", "restriction")}
+        stale = [f for f in (deal.flags or []) if f.get("key") == "stale"]
+        gated = [f for f in (deal.flags or []) if f.get("key") == "gated_for_us"]
+        _track_passing(deal, result, now)
+        _apply(deal, result, deal.run_id)
+        deal.econ = {**deal.econ, **official}
+        deal.flags = [*stale, *deal.flags, *gated]
+        done += 1
+    return done
+
+
+def _mark_stale(deal: Deal) -> None:
+    """Warn that a deal was not refreshed by the last run. Put first, so the deals table shows it."""
+    flags = list(deal.flags or [])
+    if any(f.get("key") == "stale" for f in flags):
+        return
+    since = (deal.updated_at or utcnow()).replace(tzinfo=dt.timezone.utc).astimezone()
+    flags.insert(0, Flag(
+        key="stale", label="Not refreshed", level="warn",
+        detail=f"The last run could not look this item up, so these numbers are from {since:%b %d %H:%M}. "
+               "Check the run's problems on the Activity page.",
+    ).model_dump())
+    deal.flags = flags
 
 
 def _apply_spapi(session: Session, deals: list[Deal], errors: list[str]) -> None:
@@ -342,7 +464,10 @@ def ensure_sample_data(session: Session) -> bool:
     from .sources.watchlist import import_watchlist
 
     directory = data_dir() / "sample"
-    mock_data.write_sample_files(directory)
+    price_lists = {key: directory / f"{key}_pricelist.{'xlsx' if key == 'great_lakes_toys' else 'csv'}"
+                   for key in mock_data.SUPPLIERS}
+    if not all(path.exists() for path in [*price_lists.values(), directory / "watchlist.csv"]):
+        mock_data.write_sample_files(directory)   # the files ship with the code; only write them when one is missing
     category_map = {
         "northeast_hba": "health_beauty,household", "great_lakes_toys": "toys",
         "pacific_home": "kitchen_home,household", "heartland_grocery_pet": "grocery,pet",
@@ -350,8 +475,7 @@ def ensure_sample_data(session: Session) -> bool:
     for key, name in mock_data.SUPPLIERS.items():
         supplier = get_or_create_supplier(session, name, is_sample=True, categories=category_map[key])
         supplier.notes = "SAMPLE supplier for mock mode. Not a real company."
-        suffix = "xlsx" if key == "great_lakes_toys" else "csv"
-        path: Path = directory / f"{key}_pricelist.{suffix}"
+        path: Path = price_lists[key]
         import_price_list(session, supplier, path, load_mapping(f"sample_{key}"), username="sample-data",
                           mapping_name=f"sample_{key}", keep_copy=False)
     import_watchlist(session, directory / "watchlist.csv", is_sample=True)

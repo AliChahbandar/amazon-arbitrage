@@ -56,12 +56,6 @@ class Env(BaseModel):
         return self.force_mock
 
     @property
-    def has_market_data(self) -> bool:
-        from .paths import keepa_export_files
-
-        return self.mock_mode or bool(self.keepa_api_key) or bool(keepa_export_files())
-
-    @property
     def smtp_configured(self) -> bool:
         return bool(self.smtp_host and self.smtp_from_email)
 

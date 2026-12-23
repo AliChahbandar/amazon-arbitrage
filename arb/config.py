@@ -22,6 +22,10 @@ class Thresholds(BaseModel):
     min_roi_pct: float = Field(30.0, ge=0, le=1000)
     min_margin_pct: float = Field(15.0, ge=0, le=100)
     require_pessimistic_profit: bool = True
+    # Products bought this often a month (all sellers, from Keepa) only need the lower bar below. 0 = off.
+    fast_seller_monthly_sold: int = Field(0, ge=0, le=10_000_000)
+    fast_seller_min_roi_pct: float = Field(20.0, ge=0, le=1000)
+    fast_seller_min_margin_pct: float = Field(10.0, ge=0, le=100)
 
 
 class SkipRules(BaseModel):
@@ -90,7 +94,23 @@ class Scoring(BaseModel):
     full_marks: FullMarks = FullMarks()
 
 
+class Schedule(BaseModel):
+    """Automatic runs while the dashboard (or `./run watch`) is running. They only analyse; nothing is bought or sent."""
+    enabled: bool = True
+    every_minutes: int = Field(60, ge=15, le=1440)
+    pricelists_folder: str = "pricelists"   # files dropped here are imported before each run when they change
+    write_reports: bool = True
+
+
+class KeepaUploadRules(BaseModel):
+    """Keepa Pro exports uploaded by hand instead of the API."""
+    max_age_days: int = Field(7, ge=1, le=365)          # older uploaded data gets a "Keepa data N days old" flag
+    codes_per_file: int = Field(10000, ge=100, le=100000)  # "Codes for Keepa" splits bigger lists into parts
+
+
 class Rules(BaseModel):
+    schedule: Schedule = Schedule()
+    keepa_upload: KeepaUploadRules = KeepaUploadRules()
     thresholds: Thresholds = Thresholds()
     skip_rules: SkipRules = SkipRules()
     flags: FlagRules = FlagRules()
@@ -157,6 +177,14 @@ class Fbm(BaseModel):
     checked: dt.date | None = None
 
 
+class SelfPrep(BaseModel):
+    """We label and pack ourselves and ship straight to Amazon. Shown next to the prep-center numbers."""
+    supplies_per_unit: float = Field(0.15, ge=0, le=50)   # labels, bags, boxes, tape
+    labor_per_unit: float = Field(0.0, ge=0, le=50)       # our own time; 0 = not counted
+    sales_tax_pct: float = Field(7.5, ge=0, le=20)        # our county's rate, used only without a resale certificate
+    location: str = "Ourselves"
+
+
 class OutreachLimits(BaseModel):
     max_emails_per_hour: int = Field(10, ge=1, le=200)
     max_emails_per_day: int = Field(40, ge=1, le=1000)
@@ -174,6 +202,7 @@ class Costs(BaseModel):
     seller_plan: SellerPlan = SellerPlan()
     scenario: Scenario = Scenario()
     fbm: Fbm = Fbm()
+    self_prep: SelfPrep = SelfPrep()
     outreach: OutreachLimits = OutreachLimits()
 
 
@@ -205,7 +234,7 @@ class ConfigError(Exception):
 def _read(path: Path) -> dict[str, Any]:
     if not path.exists():
         raise ConfigError(f"Missing config file: {path}")
-    with path.open() as fh:
+    with path.open(encoding="utf-8") as fh:
         data = yaml.safe_load(fh) or {}
     if not isinstance(data, dict):
         raise ConfigError(f"{path.name} must be a YAML mapping")
@@ -276,7 +305,7 @@ def update_yaml(filename: str, updates: dict[str, Any], model: type[BaseModel], 
     rt.preserve_quotes = True
     rt.width = 4096  # never re-wrap long lines
     rt.indent(mapping=2, sequence=4, offset=2)
-    with path.open() as fh:
+    with path.open(encoding="utf-8") as fh:
         doc = rt.load(fh)
     for dotted, value in updates.items():
         _set_path(doc, dotted, value)
@@ -288,7 +317,7 @@ def update_yaml(filename: str, updates: dict[str, Any], model: type[BaseModel], 
         messages = "; ".join(f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors())
         raise ConfigError(messages) from exc
     tmp = path.with_suffix(".yaml.tmp")
-    with tmp.open("w") as fh:
+    with tmp.open("w", encoding="utf-8") as fh:
         rt.dump(doc, fh)
     tmp.replace(path)
     clear_config_cache()

@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
 from ..auth import LoginThrottle, hash_password, new_token, verify_password
@@ -30,20 +31,26 @@ from ..db import (
 )
 from ..fees import audit_fees
 from ..models import (
-    STATUS_LABELS, SUPPLIER_STATUSES, Activity, Deal, OutreachEmail, PriceList, Run, Supplier, SupplierItem,
-    SupplierNote, User, utcnow,
+    STATUS_LABELS, SUPPLIER_STATUSES, Activity, Deal, KeepaUpload, OutreachEmail, PriceList, Run, Supplier,
+    SupplierItem, SupplierNote, User, utcnow,
 )
 from ..outreach import mailer
 from ..outreach import templates as email_templates
-from ..pipeline import clear_sample_data, ensure_sample_data, quick_check, run_pipeline
+from ..pipeline import clear_sample_data, ensure_sample_data, quick_check, rescore_deals, run_pipeline, run_slot
+from ..scheduler import scheduler
+from ..sources.keepa_source import estimate_tokens
 from ..planner import candidate_from_deal, plan_order
 from ..prep import compare_prep_centers
 from ..reports import category_comparison
 from ..scoring import WEEKS_PER_MONTH, exceeds_spend_filter
 from ..settings import get_env
-from ..sources.base import NoMarketData, get_market_source
+from ..sources.base import NoMarketData, get_market_source, market_mode
 from ..sources.distributor import guess_mapping, import_price_list, list_mappings, load_mapping, read_table
-from ..paths import keepa_export_files, keepa_exports_dir, uploads_dir
+from ..keepa_export import KeepaExportError
+from ..sources.keepa_upload import (
+    delete_keepa_upload, import_keepa_export, keepa_codes_for_supplier, keepa_upload_summary,
+)
+from ..paths import uploads_dir
 
 log = logging.getLogger("arb.web")
 HERE = Path(__file__).resolve().parent
@@ -51,7 +58,7 @@ templates = Jinja2Templates(directory=str(HERE / "templates"))
 throttle = LoginThrottle()
 PUBLIC_PATHS = {"/login", "/healthz"}
 MAX_UPLOAD_BYTES = 15 * 1024 * 1024
-KEEPA_BATCH = 5000          # barcodes per Product Viewer paste (it takes 10,000; 5,000 loads noticeably faster)
+MAX_KEEPA_UPLOAD_BYTES = 50 * 1024 * 1024   # Keepa exports carry many columns
 
 
 # ------------------------------------------------------------------ template helpers
@@ -87,11 +94,32 @@ def fmt_date(value: Any) -> str:
         except ValueError:
             return value
     if isinstance(value, dt.datetime):
+        value = local_time(value)
         return f"{value:%b} {value.day}, {value:%Y} {value:%H:%M}"
     return f"{value:%b} {value.day}, {value:%Y}"
 
 
-templates.env.filters.update(money=fmt_money, pct=fmt_pct, num=fmt_num, nicedate=fmt_date)
+def local_time(value: dt.datetime) -> dt.datetime:
+    """Stored times are UTC without a zone; show them in this computer's time zone."""
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=dt.timezone.utc)
+    return value.astimezone().replace(tzinfo=None)
+
+
+def fmt_when(value: Any) -> str:
+    """'14:05' today, 'tomorrow 09:00', or a full date further out."""
+    if not value:
+        return ""
+    local = local_time(value)
+    days = (local.date() - dt.datetime.now().date()).days
+    if days == 0:
+        return f"{local:%H:%M}"
+    if days == 1:
+        return f"tomorrow {local:%H:%M}"
+    return fmt_date(value)
+
+
+templates.env.filters.update(money=fmt_money, pct=fmt_pct, num=fmt_num, nicedate=fmt_date, when=fmt_when)
 
 ANATOMY_GROUPS = [
     ("cost", "Product cost", ["unit_cost", "sales_tax"]),
@@ -132,8 +160,21 @@ def anatomy(base: dict[str, Any]) -> dict[str, Any]:
             "loss": profit < 0, "price": price}
 
 
+SCENARIOS = [("base", "90-day average"), ("today", "Today"), ("pessimistic", "Pessimistic"), ("fbm", "If FBM"),
+             ("self_prep", "If we prep it")]
+
+
+def scenario_columns(econ: dict[str, Any]) -> list[tuple[str, str]]:
+    """The breakdown columns this deal has. Deals stored before self-prep existed have no self-prep column."""
+    return [(key, label) for key, label in SCENARIOS if econ.get(key)]
+
+
+def scenario_keys(econ: dict[str, Any]) -> list[str]:
+    return [key for key, _ in scenario_columns(econ)]
+
+
 def breakdown_rows(econ: dict[str, Any]) -> list[dict[str, Any]]:
-    scenarios = [econ.get(k) or {} for k in ("base", "today", "pessimistic", "fbm")]
+    scenarios = [econ.get(k) or {} for k, _ in scenario_columns(econ)]
     rows = []
     for key, label in BREAKDOWN_LINES:
         values = [float(s.get(key) or 0) for s in scenarios]
@@ -153,19 +194,21 @@ def static_url(name: str) -> str:
     return f"/static/{name}?v={version}"
 
 
-templates.env.globals.update(anatomy=anatomy, breakdown_rows=breakdown_rows, STATUS_LABELS=STATUS_LABELS, static_url=static_url)
+templates.env.globals.update(anatomy=anatomy, breakdown_rows=breakdown_rows, scenario_columns=scenario_columns,
+                             scenario_keys=scenario_keys,
+                             STATUS_LABELS=STATUS_LABELS, static_url=static_url)
 
 
 # ------------------------------------------------------------------ app + middleware
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     init_db()
-    if get_env().mock_mode:
+    if market_mode() == "sample":
         try:
-            with session_scope() as session:
+            with run_slot() as acquired, session_scope() as session:
                 loaded = ensure_sample_data(session)
                 has_deals = session.scalar(select(func.count(Deal.id)))
-                if loaded or not has_deals:
+                if acquired and (loaded or not has_deals):
                     run_pipeline(session, load_config(), username="startup")
         except Exception:  # the dashboard must still start if sample loading fails
             log.exception("Could not load sample data")
@@ -178,7 +221,11 @@ async def lifespan(app: FastAPI):
                 log.info("Removed %s sample suppliers and their deals", removed)
         except Exception:
             log.exception("Could not remove sample data")
-    yield
+    scheduler.start()
+    try:
+        yield
+    finally:
+        scheduler.stop()
 
 
 app = FastAPI(title="Arbitrage desk", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -227,6 +274,11 @@ def db() -> Session:
         session.close()
 
 
+# scope="function": commit before the response is sent. With the default ("request") FastAPI commits after the
+# response, so the browser can follow a redirect before the change is saved and land on "no longer exists".
+DB = Depends(db, scope="function")
+
+
 def current_user(request: Request) -> str:
     user = request.session.get("user")
     if not user:
@@ -268,22 +320,35 @@ def take_flashes(request: Request) -> list[dict[str, str]]:
 
 
 def page(request: Request, name: str, session: Session, **context: Any) -> HTMLResponse:
-    env = get_env()
     cfg = load_config()
+    mode = market_mode(session)
     context.update(
         request=request, user=request.session.get("user"), csrf=csrf_token(request),
-        flashes=take_flashes(request), mock_mode=env.mock_mode, no_market_data=not env.has_market_data, cfg=cfg, path=request.url.path,
+        flashes=take_flashes(request), mock_mode=mode == "sample", market_mode=mode, no_market_data=mode == "none",
+        cfg=cfg, path=request.url.path,
         follow_up_count=len(mailer.follow_ups_due(session)) if request.session.get("user") else 0,
         today=dt.date.today(),
     )
     return templates.TemplateResponse(request, name, context)
 
 
-def back(request: Request, default: str) -> RedirectResponse:
-    target = request.headers.get("referer") or default
-    if not target.startswith(str(request.base_url)) and not target.startswith("/"):
-        target = default
-    return RedirectResponse(target, status_code=303)
+def recalculate(session: Session, user: str, cfg=None) -> bool:
+    """Re-price the stored deals after a settings change, from the market data saved with them (no Keepa calls).
+    Returns False when a run is already in progress; that run, or the next one, picks the change up."""
+    with run_slot() as acquired:
+        if not acquired:
+            return False
+        rescore_deals(session, cfg or load_config(reload=True))
+        session.commit()
+        return True
+
+
+BUSY_NOTE = "A run is in progress right now, so the deals will reflect this from the next run."
+NEW_DEAL_HOURS = 24
+
+
+def new_deal_cutoff() -> dt.datetime:
+    return utcnow() - dt.timedelta(hours=NEW_DEAL_HOURS)
 
 
 @app.exception_handler(HTTPException)
@@ -322,7 +387,7 @@ def login_form(request: Request):
 
 
 @app.post("/login", response_class=HTMLResponse, **POST)
-def login(request: Request, username: str = Form(""), password: str = Form(""), session: Session = Depends(db)):
+def login(request: Request, username: str = Form(""), password: str = Form(""), session: Session = DB):
     username = username.strip().lower()
     key = f"{username}|{request.client.host if request.client else ''}"
     error = None
@@ -358,7 +423,22 @@ SORTS = {
     "net_profit": lambda d: d.net_profit, "margin": lambda d: d.margin_pct, "roi": lambda d: d.roi_pct,
     "pess": lambda d: d.pess_profit, "score": lambda d: d.score, "velocity": lambda d: d.my_monthly_share,
     "price": lambda d: d.sale_price, "spend": lambda d: d.min_order_cost, "title": lambda d: d.title.lower(),
+    "bought": lambda d: d.monthly_sold or 0, "self_prep_roi": lambda d: d.self_prep_roi_pct or 0.0,
 }
+DEFAULT_SORT = "roi"   # the team looks for the best return first
+
+
+def _min_bought(raw: Any) -> int | None:
+    try:
+        value = int(float(str(raw).replace(",", "").strip()))
+    except (TypeError, ValueError):
+        return None
+    return value if value > 0 else None
+
+
+def is_self_prep_winner(deal: Deal) -> bool:
+    """Fails with a prep center but the money works when we prep it ourselves."""
+    return deal.status != "pass" and bool(deal.self_prep_pass)
 
 
 def filtered_deals(session: Session, cfg, params) -> tuple[list[Deal], dict[str, Any]]:
@@ -366,14 +446,18 @@ def filtered_deals(session: Session, cfg, params) -> tuple[list[Deal], dict[str,
     category = params.get("category", "")
     supplier = params.get("supplier", "")
     query = (params.get("q") or "").strip().lower()
-    sort = params.get("sort", "net_profit") if params.get("sort", "net_profit") in SORTS else "net_profit"
+    sort = params.get("sort", DEFAULT_SORT) if params.get("sort", DEFAULT_SORT) in SORTS else DEFAULT_SORT
     direction = params.get("dir", "asc" if sort == "title" else "desc")
     spend_raw = (params.get("spend_custom") or params.get("spend") or "").strip()
     review = params.get("review", "")
+    only_new = params.get("new") == "1"
+    min_bought = _min_bought(params.get("min_bought"))
+    cutoff = new_deal_cutoff()
 
     deals = list(session.scalars(select(Deal)).all())
     counts = {s: sum(1 for d in deals if d.status == s) for s in ("pass", "fail", "skip")}
     counts["all"] = len(deals)
+    counts["self_prep"] = sum(1 for d in deals if is_self_prep_winner(d))
     counts["watching"] = sum(1 for d in deals if d.status == "pass" and d.review_status == "watching")
 
     limit: float | None = None
@@ -388,7 +472,12 @@ def filtered_deals(session: Session, cfg, params) -> tuple[list[Deal], dict[str,
     out = []
     hidden_by_spend = 0
     for d in deals:
-        if status != "all" and d.status != status:
+        if status == "self_prep":
+            if not is_self_prep_winner(d):
+                continue
+        elif status != "all" and d.status != status:
+            continue
+        if min_bought and (d.monthly_sold or 0) < min_bought:
             continue
         if category and d.category_key != category:
             continue
@@ -398,6 +487,8 @@ def filtered_deals(session: Session, cfg, params) -> tuple[list[Deal], dict[str,
             continue
         if not review and d.review_status == "rejected":
             continue            # rejected deals drop off the list; the Review filter brings them back
+        if only_new and not (d.passing_since and d.passing_since >= cutoff):
+            continue
         if query and query not in f"{d.title} {d.brand} {d.asin} {d.code} {d.supplier_name}".lower():
             continue
         if limit is not None and exceeds_spend_filter(d.min_order_cost, cfg.rules, limit):
@@ -408,13 +499,14 @@ def filtered_deals(session: Session, cfg, params) -> tuple[list[Deal], dict[str,
     state = {
         "status": status, "category": category, "supplier": supplier, "q": params.get("q", ""), "sort": sort,
         "dir": direction, "spend": spend_raw, "spend_limit": limit, "review": review, "counts": counts,
+        "new": "1" if only_new else "", "cutoff": cutoff, "min_bought": min_bought or "",
         "hidden_by_spend": hidden_by_spend,
     }
     return out, state
 
 
 @app.get("/", response_class=HTMLResponse)
-def deals_page(request: Request, session: Session = Depends(db)):
+def deals_page(request: Request, session: Session = DB):
     cfg = load_config()
     deals, state = filtered_deals(session, cfg, request.query_params)
     shown = deals[:300]
@@ -427,9 +519,10 @@ def deals_page(request: Request, session: Session = Depends(db)):
         "avg_roi": sum(d.roi_pct for d in passing) / len(passing) if passing else 0,
         "monthly_profit": sum(d.net_profit * d.my_monthly_share for d in passing),
     }
+    summary["new"] = sum(1 for d in passing if d.passing_since and d.passing_since >= state["cutoff"])
     supplier_by_id = {s.id: s for s in session.scalars(select(Supplier)).all()}
     return page(request, "deals.html", session, deals=shown, total=len(deals), state=state, suppliers=suppliers,
-                last_run=last_run, summary=summary, supplier_by_id=supplier_by_id)
+                last_run=last_run, summary=summary, supplier_by_id=supplier_by_id, auto=scheduler.status(session, cfg))
 
 
 def _deal(session: Session, deal_id: int) -> Deal:
@@ -461,12 +554,12 @@ def deal_detail_response(request: Request, session: Session, deal: Deal, **extra
 
 
 @app.get("/deals/{deal_id}/detail", response_class=HTMLResponse)
-def deal_detail(request: Request, deal_id: int, session: Session = Depends(db)):
+def deal_detail(request: Request, deal_id: int, session: Session = DB):
     return deal_detail_response(request, session, _deal(session, deal_id))
 
 
 @app.post("/deals/{deal_id}/emails", **POST)
-def deal_email_create(request: Request, deal_id: int, template_key: str = Form(...), session: Session = Depends(db),
+def deal_email_create(request: Request, deal_id: int, template_key: str = Form(...), session: Session = DB,
                       user: str = Depends(current_user)):
     """Draft (never send) an email to this deal's supplier, filled in with the item."""
     deal = _deal(session, deal_id)
@@ -490,7 +583,7 @@ def deal_email_create(request: Request, deal_id: int, template_key: str = Form(.
 
 
 @app.post("/deals/{deal_id}/supplier-note", response_class=HTMLResponse, **POST)
-def deal_supplier_note(request: Request, deal_id: int, body: str = Form(""), session: Session = Depends(db),
+def deal_supplier_note(request: Request, deal_id: int, body: str = Form(""), session: Session = DB,
                        user: str = Depends(current_user)):
     deal = _deal(session, deal_id)
     supplier = session.get(Supplier, deal.supplier_id)
@@ -505,7 +598,7 @@ def deal_supplier_note(request: Request, deal_id: int, body: str = Form(""), ses
 
 @app.post("/deals/{deal_id}/review", response_class=HTMLResponse, **POST)
 def deal_review(request: Request, deal_id: int, decision: str = Form(...), note: str = Form(""),
-                session: Session = Depends(db), user: str = Depends(current_user)):
+                session: Session = DB, user: str = Depends(current_user)):
     deal = _deal(session, deal_id)
     if decision not in {"approved", "rejected", "watching", "new"}:
         raise HTTPException(400, "Unknown decision.")
@@ -519,15 +612,24 @@ def deal_review(request: Request, deal_id: int, decision: str = Form(...), note:
 
 
 @app.post("/run", **POST)
-def run_now(request: Request, session: Session = Depends(db), user: str = Depends(current_user)):
+def run_now(request: Request, session: Session = DB, user: str = Depends(current_user)):
     cfg = load_config()
+    with run_slot() as acquired:
+        if not acquired:
+            flash(request, "A run is already in progress (it may be the automatic one). The deals update when it finishes.", "warn")
+            return RedirectResponse("/", status_code=303)
+        return _run_now(request, session, user, cfg)
+
+
+def _run_now(request: Request, session: Session, user: str, cfg) -> RedirectResponse:
     try:
-        if get_env().mock_mode:
+        if market_mode(session) == "sample":
             ensure_sample_data(session)
         result = run_pipeline(session, cfg, username=user)
         log_activity(session, user, "run", "run", result.id, f"{result.deals_pass} of {result.deals_total} deals pass")
+        session.commit()
         kind = "warn" if result.errors else "ok"
-        flash(request, f"Run finished: {result.deals_total} deals analysed, {result.deals_pass} pass, "
+        flash(request, f"Run finished: {result.deals_total} deals analysed, {result.deals_pass} pass ({result.new_pass} new), "
                        f"{result.not_found} codes not found, {len(result.errors)} problems.", kind)
     except NoMarketData as exc:
         flash(request, f"Nothing was run. {exc}", "warn")
@@ -557,14 +659,14 @@ def deal_view(result) -> SimpleNamespace:
 
 
 @app.get("/check", response_class=HTMLResponse)
-def check_page(request: Request, session: Session = Depends(db)):
+def check_page(request: Request, session: Session = DB):
     examples = [(d.code, d.unit_cost, d.title) for d in session.scalars(select(Deal).order_by(Deal.score.desc()).limit(3)).all()]
     return page(request, "check.html", session, result=None, form={}, examples=examples)
 
 
 @app.post("/check", response_class=HTMLResponse, **POST)
 def check_run(request: Request, code: str = Form(""), cost: str = Form(""), case_pack: str = Form("1"),
-              moq: str = Form("1"), session: Session = Depends(db)):
+              moq: str = Form("1"), session: Session = DB):
     form = {"code": code.strip(), "cost": cost.strip(), "case_pack": case_pack.strip(), "moq": moq.strip()}
     error, result = None, None
     try:
@@ -578,7 +680,7 @@ def check_run(request: Request, code: str = Form(""), cost: str = Form(""), case
         error = "Paste a UPC, EAN or ASIN."
     if not error:
         try:
-            found = quick_check(code, cost_value, load_config(), get_market_source(),
+            found = quick_check(code, cost_value, load_config(), get_market_source(session),
                                 case_pack=max(int(float(case_pack or 1)), 1), moq_units=max(int(float(moq or 1)), 1))
             if found is None:
                 error = f"{code.strip()} was not found. Check the digits, or try the ASIN instead of the UPC."
@@ -598,7 +700,7 @@ def check_run(request: Request, code: str = Form(""), cost: str = Form(""), case
 
 # ------------------------------------------------------------------ categories
 @app.get("/categories", response_class=HTMLResponse)
-def categories_page(request: Request, session: Session = Depends(db)):
+def categories_page(request: Request, session: Session = DB):
     cfg = load_config()
     rows = category_comparison(session, cfg)
     return page(request, "categories.html", session, rows=rows, max_potential=max((r.monthly_profit_potential for r in rows), default=0) or 1)
@@ -606,7 +708,7 @@ def categories_page(request: Request, session: Session = Depends(db)):
 
 # ------------------------------------------------------------------ prep centers
 @app.get("/prep-centers", response_class=HTMLResponse)
-def prep_page(request: Request, session: Session = Depends(db)):
+def prep_page(request: Request, session: Session = DB):
     cfg = load_config()
     rows = compare_prep_centers(cfg)
     with_bag = {r.center_key: r for r in compare_prep_centers(cfg, needs_polybag=True)}
@@ -619,13 +721,13 @@ def prep_page(request: Request, session: Session = Depends(db)):
 
 
 @app.post("/prep-centers/default", **POST)
-def prep_default(request: Request, center: str = Form(...), session: Session = Depends(db), user: str = Depends(current_user)):
+def prep_default(request: Request, center: str = Form(...), session: Session = DB, user: str = Depends(current_user)):
     try:
         save_costs({"default_prep_center": center})
         cfg = load_config(reload=True)
         log_activity(session, user, "default_prep_center", "settings", None, center)
-        run_pipeline(session, cfg, username=user)
-        flash(request, f"Default prep center is now {cfg.prep_centers[center]['name']}. Deals were recalculated.")
+        done = recalculate(session, user, cfg)
+        flash(request, f"Default prep center is now {cfg.prep_centers[center]['name']}. " + ("Deals were recalculated." if done else BUSY_NOTE))
     except ConfigError as exc:
         flash(request, f"Could not change the default: {exc}", "bad")
     return RedirectResponse("/prep-centers", status_code=303)
@@ -633,12 +735,12 @@ def prep_default(request: Request, center: str = Form(...), session: Session = D
 
 @app.post("/prep-centers/assumptions", **POST)
 def prep_assumptions(request: Request, assumed_monthly_units: str = Form(...), customer_type: str = Form("wholesale"),
-                     session: Session = Depends(db), user: str = Depends(current_user)):
+                     session: Session = DB, user: str = Depends(current_user)):
     try:
         save_costs({"prep.assumed_monthly_units": int(float(assumed_monthly_units)), "prep.customer_type": customer_type})
-        run_pipeline(session, load_config(reload=True), username=user)
+        done = recalculate(session, user)
         log_activity(session, user, "prep_assumptions", "settings", None, f"{assumed_monthly_units} units, {customer_type}")
-        flash(request, "Prep assumptions saved. Deals were recalculated.")
+        flash(request, "Prep assumptions saved. " + ("Deals were recalculated." if done else BUSY_NOTE))
     except (ConfigError, ValueError) as exc:
         flash(request, f"Not saved: {exc}", "bad")
     return RedirectResponse("/prep-centers", status_code=303)
@@ -646,7 +748,7 @@ def prep_assumptions(request: Request, assumed_monthly_units: str = Form(...), c
 
 # ------------------------------------------------------------------ order planner
 @app.get("/planner", response_class=HTMLResponse)
-def planner_page(request: Request, session: Session = Depends(db)):
+def planner_page(request: Request, session: Session = DB):
     cfg = load_config()
     amount_raw = (request.query_params.get("amount") or "").strip()
     plan, error = None, None
@@ -669,7 +771,7 @@ def planner_page(request: Request, session: Session = Depends(db)):
 
 # ------------------------------------------------------------------ suppliers + outreach CRM
 @app.get("/suppliers", response_class=HTMLResponse)
-def suppliers_page(request: Request, session: Session = Depends(db)):
+def suppliers_page(request: Request, session: Session = DB):
     params = request.query_params
     category, status, sole, q = params.get("category", ""), params.get("status", ""), params.get("sole", ""), (params.get("q") or "").lower()
     suppliers = [s for s in session.scalars(select(Supplier).order_by(Supplier.name)).all() if s.kind != "watchlist"]
@@ -703,7 +805,7 @@ def suppliers_page(request: Request, session: Session = Depends(db)):
 
 @app.post("/suppliers", **POST)
 def supplier_create(request: Request, name: str = Form(...), website: str = Form(""), categories: list[str] = Form([]),
-                    email: str = Form(""), notes: str = Form(""), session: Session = Depends(db), user: str = Depends(current_user)):
+                    email: str = Form(""), notes: str = Form(""), session: Session = DB, user: str = Depends(current_user)):
     name = name.strip()
     if not name:
         flash(request, "Give the supplier a name.", "bad")
@@ -729,7 +831,7 @@ def _supplier(session: Session, supplier_id: int) -> Supplier:
 
 
 @app.get("/suppliers/{supplier_id}", response_class=HTMLResponse)
-def supplier_page(request: Request, supplier_id: int, session: Session = Depends(db)):
+def supplier_page(request: Request, supplier_id: int, session: Session = DB):
     supplier = _supplier(session, supplier_id)
     items = session.scalar(select(func.count(SupplierItem.id)).where(SupplierItem.supplier_id == supplier.id))
     deals = session.scalars(select(Deal).where(Deal.supplier_id == supplier.id).order_by(Deal.net_profit.desc()).limit(8)).all()
@@ -737,9 +839,11 @@ def supplier_page(request: Request, supplier_id: int, session: Session = Depends
         "pass": session.scalar(select(func.count(Deal.id)).where(Deal.supplier_id == supplier.id, Deal.status == "pass")),
         "total": session.scalar(select(func.count(Deal.id)).where(Deal.supplier_id == supplier.id)),
     }
-    keepa_parts = [(n + 1, n * KEEPA_BATCH + 1, min((n + 1) * KEEPA_BATCH, items)) for n in range(-(-items // KEEPA_BATCH))]
-    return page(request, "supplier_detail.html", session, s=supplier, statuses=SUPPLIER_STATUSES, item_count=items,
-                keepa_parts=keepa_parts, keepa_exports=_keepa_exports(),
+    cfg = load_config()
+    codes = keepa_codes_for_supplier(session, supplier.id)
+    keepa = {"codes": len(codes), "parts": len(code_parts(codes, cfg.rules.keepa_upload.codes_per_file)),
+             "per_file": cfg.rules.keepa_upload.codes_per_file, "fresh_days": cfg.rules.keepa_upload.max_age_days}
+    return page(request, "supplier_detail.html", session, s=supplier, statuses=SUPPLIER_STATUSES, item_count=items, keepa=keepa,
                 deals=deals, deal_counts=deal_counts, mappings=list_mappings(), email_templates=email_templates.TEMPLATES,
                 business_missing=email_templates.missing_business_fields(get_business(session)),
                 smtp_ready=get_env().smtp_configured)
@@ -749,7 +853,8 @@ def supplier_page(request: Request, supplier_id: int, session: Session = Depends
 def supplier_update(request: Request, supplier_id: int, status: str = Form(...), follow_up_date: str = Form(""),
                     email: str = Form(""), phone: str = Form(""), website: str = Form(""), moq_note: str = Form(""),
                     amazon_policy: str = Form("unknown"), sole_prop_ok: str = Form("unknown"), notes: str = Form(""),
-                    do_not_contact: str = Form(""), session: Session = Depends(db), user: str = Depends(current_user)):
+                    do_not_contact: str = Form(""), price_includes_shipping: str = Form(""), session: Session = DB,
+                    user: str = Depends(current_user)):
     supplier = _supplier(session, supplier_id)
     if status not in SUPPLIER_STATUSES:
         raise HTTPException(400, "Unknown status.")
@@ -771,12 +876,20 @@ def supplier_update(request: Request, supplier_id: int, status: str = Form(...),
     supplier.moq_note, supplier.notes = moq_note.strip(), notes.strip()
     supplier.amazon_policy = amazon_policy if amazon_policy in {"yes", "no", "restricted", "unknown"} else "unknown"
     supplier.sole_prop_ok = sole_prop_ok if sole_prop_ok in {"yes", "likely", "no", "unknown"} else "unknown"
+    delivered = price_includes_shipping == "1"
+    if delivered != bool(supplier.price_includes_shipping):
+        supplier.price_includes_shipping = delivered
+        session.add(SupplierNote(supplier_id=supplier.id, username=user, kind="status",
+                                 body="Prices include shipping to us" if delivered else "Prices do not include shipping"))
+        session.flush()
+        flash(request, "Supplier saved. Deals were recalculated." if recalculate(session, user) else f"Supplier saved. {BUSY_NOTE}")
+        return RedirectResponse(f"/suppliers/{supplier.id}", status_code=303)
     flash(request, "Supplier saved.")
     return RedirectResponse(f"/suppliers/{supplier.id}", status_code=303)
 
 
 @app.post("/suppliers/{supplier_id}/notes", **POST)
-def supplier_note(request: Request, supplier_id: int, body: str = Form(""), session: Session = Depends(db),
+def supplier_note(request: Request, supplier_id: int, body: str = Form(""), session: Session = DB,
                   user: str = Depends(current_user)):
     supplier = _supplier(session, supplier_id)
     if body.strip():
@@ -787,7 +900,7 @@ def supplier_note(request: Request, supplier_id: int, body: str = Form(""), sess
 
 @app.post("/suppliers/{supplier_id}/pricelist", **POST)
 async def supplier_pricelist(request: Request, supplier_id: int, file: UploadFile = File(...), mapping: str = Form(""),
-                             session: Session = Depends(db), user: str = Depends(current_user)):
+                             session: Session = DB, user: str = Depends(current_user)):
     supplier = _supplier(session, supplier_id)
     filename = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(file.filename or "pricelist").name)[-120:]
     if Path(filename).suffix.lower() not in {".csv", ".xlsx", ".xlsm", ".tsv", ".txt"}:
@@ -818,57 +931,78 @@ async def supplier_pricelist(request: Request, supplier_id: int, file: UploadFil
     return RedirectResponse(f"/suppliers/{supplier.id}#pricelists", status_code=303)
 
 
-# ------------------------------------------------------------------ Keepa Pro exports
-def _keepa_exports() -> list[SimpleNamespace]:
-    return [SimpleNamespace(name=p.name, size_mb=p.stat().st_size / 1_048_576,
-                            saved=dt.datetime.fromtimestamp(p.stat().st_mtime)) for p in reversed(keepa_export_files())]
+def code_parts(codes: list[str], size: int) -> list[list[str]]:
+    """Split a code list into files Keepa's Product Viewer takes in one paste."""
+    size = max(int(size), 1)
+    return [codes[start:start + size] for start in range(0, len(codes), size)]
 
 
-@app.get("/suppliers/{supplier_id}/keepa-barcodes/{part}.txt")
-def keepa_barcodes(supplier_id: int, part: int, session: Session = Depends(db)):
-    """One Product Viewer paste: up to KEEPA_BATCH of this supplier's barcodes, one per line."""
+@app.get("/suppliers/{supplier_id}/keepa-codes.txt")
+def supplier_keepa_codes(supplier_id: int, part: int = 1, fresh: str = "", session: Session = DB):
+    """The supplier's UPC / EAN / ASIN codes, one per line, to paste into Keepa's Product Viewer."""
     supplier = _supplier(session, supplier_id)
-    codes = session.scalars(select(SupplierItem.code).where(SupplierItem.supplier_id == supplier.id)
-                            .order_by(SupplierItem.id)).all()
-    chunk = list(dict.fromkeys(codes))[(part - 1) * KEEPA_BATCH: part * KEEPA_BATCH] if part >= 1 else []
-    if not chunk:
-        raise HTTPException(404, "There is no such part.")
-    name = f"{supplier.slug}-keepa-barcodes-part{part}.txt"
-    return PlainTextResponse("\n".join(chunk) + "\n", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+    cfg = load_config()
+    days = cfg.rules.keepa_upload.max_age_days if fresh == "1" else None
+    parts = code_parts(keepa_codes_for_supplier(session, supplier.id, skip_fresh_days=days), cfg.rules.keepa_upload.codes_per_file)
+    if parts and not 1 <= part <= len(parts):
+        raise HTTPException(404, f"There are only {len(parts)} parts.")
+    chosen = parts[part - 1] if parts else []
+    suffix = f"-part{part}" if len(parts) > 1 else ""
+    return PlainTextResponse("\n".join(chosen) + ("\n" if chosen else ""), headers={
+        "Content-Disposition": f'attachment; filename="{supplier.slug}-keepa-codes{suffix}.txt"',
+    })
 
 
-@app.post("/keepa/upload", **POST)
-async def keepa_upload(request: Request, file: UploadFile = File(...), back: str = Form("/suppliers"),
-                       session: Session = Depends(db), user: str = Depends(current_user)):
-    from ..sources.keepa_export import missing_recommended, read_export
-
-    back = back if back.startswith("/") and not back.startswith("//") else "/suppliers"
-    filename = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(file.filename or "keepa-export.xlsx").name)[-120:]
-    if Path(filename).suffix.lower() != ".xlsx":
-        flash(request, "Export from Keepa as Excel (.xlsx) and upload that file.", "bad")
-        return RedirectResponse(back, status_code=303)
-    data = await file.read(MAX_UPLOAD_BYTES * 2 + 1)
-    if len(data) > MAX_UPLOAD_BYTES * 2:
-        flash(request, "That file is over 30 MB. Export fewer products at a time.", "bad")
-        return RedirectResponse(back, status_code=303)
-    path = keepa_exports_dir() / f"{dt.datetime.now():%Y%m%d-%H%M%S}_{filename}"
+@app.post("/settings/keepa", **POST)
+async def keepa_upload(request: Request, file: UploadFile = File(...), session: Session = DB, user: str = Depends(current_user)):
+    filename = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(file.filename or "keepa").name)[-120:]
+    if Path(filename).suffix.lower() not in {".csv", ".xlsx", ".xlsm", ".tsv", ".txt"}:
+        flash(request, "Upload the .csv or .xlsx file Keepa's Product Viewer exports.", "bad")
+        return RedirectResponse("/settings#keepa", status_code=303)
+    data = await file.read(MAX_KEEPA_UPLOAD_BYTES + 1)
+    if len(data) > MAX_KEEPA_UPLOAD_BYTES:
+        flash(request, "That file is over 50 MB. Export fewer products at a time and upload each file.", "bad")
+        return RedirectResponse("/settings#keepa", status_code=303)
+    folder = uploads_dir() / "keepa"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{dt.datetime.now():%Y%m%d-%H%M%S}_{filename}"
     path.write_bytes(data)
     try:
-        listings = len(read_export(path))
-        missing = missing_recommended(path)
-    except Exception as exc:
+        record = await run_in_threadpool(
+            import_keepa_export, session, path, load_config(), filename=filename, username=user, stored_path=str(path),
+        )
+        log_activity(session, user, "keepa_upload", "keepa_upload", record.id, f"{record.products} products from {filename}")
+        session.commit()
+        note = f" {record.skipped} rows had no ASIN or price and were skipped." if record.skipped else ""
+        flash(request, f"Loaded {record.products} products from {filename}.{note} Run the deal finder to use them.",
+              "warn" if record.skipped else "ok")
+    except KeepaExportError as exc:
+        session.rollback()
         path.unlink(missing_ok=True)
-        flash(request, f"That is not a Keepa Product Viewer export: {exc}", "bad")
-        return RedirectResponse(back, status_code=303)
-    log_activity(session, user, "keepa_upload", "settings", None, f"{filename}: {listings} listings")
-    note = (f" Switch on these columns next time for better estimates: {', '.join(missing)}." if missing else "")
-    flash(request, f"Keepa export saved: {listings:,} Amazon listings. Run the deal finder to price them.{note}",
-          "warn" if missing else "ok")
-    return RedirectResponse(back, status_code=303)
+        flash(request, str(exc), "bad")
+    except Exception as exc:
+        session.rollback()
+        path.unlink(missing_ok=True)
+        log.exception("Keepa upload failed")
+        flash(request, f"The Keepa file could not be read: {exc}", "bad")
+    return RedirectResponse("/settings#keepa", status_code=303)
+
+
+@app.post("/settings/keepa/{upload_id}/delete", **POST)
+def keepa_upload_delete(request: Request, upload_id: int, session: Session = DB, user: str = Depends(current_user)):
+    record = session.get(KeepaUpload, upload_id)
+    if record is None:
+        raise HTTPException(404, "That upload no longer exists. Reload the page.")
+    filename = record.filename
+    delete_keepa_upload(session, upload_id)
+    log_activity(session, user, "keepa_upload_deleted", "keepa_upload", upload_id, filename)
+    session.commit()
+    flash(request, f"Removed {filename} and the Keepa data only it held.")
+    return RedirectResponse("/settings#keepa", status_code=303)
 
 
 @app.get("/brands", response_class=HTMLResponse)
-def brand_lookup(request: Request, brand: str = "", session: Session = Depends(db)):
+def brand_lookup(request: Request, brand: str = "", session: Session = DB):
     suppliers = {s.name: s for s in session.scalars(select(Supplier)).all()}
     return templates.TemplateResponse(request, "_brands.html", {
         "request": request, "brands": email_templates.find_brand(brand) if brand.strip() else [], "query": brand,
@@ -879,7 +1013,7 @@ def brand_lookup(request: Request, brand: str = "", session: Session = Depends(d
 # ------------------------------------------------------------------ email drafts (send only on click)
 @app.post("/suppliers/{supplier_id}/emails", **POST)
 def email_create(request: Request, supplier_id: int, template_key: str = Form(...), brand: str = Form(""),
-                 session: Session = Depends(db), user: str = Depends(current_user)):
+                 session: Session = DB, user: str = Depends(current_user)):
     supplier = _supplier(session, supplier_id)
     try:
         subject, body = email_templates.draft(template_key, get_business(session), supplier, load_config(), brand=brand)
@@ -901,7 +1035,7 @@ def _email(session: Session, email_id: int) -> OutreachEmail:
 
 
 @app.get("/emails/{email_id}", response_class=HTMLResponse)
-def email_page(request: Request, email_id: int, session: Session = Depends(db)):
+def email_page(request: Request, email_id: int, session: Session = DB):
     email = _email(session, email_id)
     supplier = _supplier(session, email.supplier_id)
     cfg = load_config()
@@ -913,7 +1047,7 @@ def email_page(request: Request, email_id: int, session: Session = Depends(db)):
 
 @app.post("/emails/{email_id}/save", **POST)
 def email_save(request: Request, email_id: int, to_email: str = Form(""), subject: str = Form(""), body: str = Form(""),
-               session: Session = Depends(db), user: str = Depends(current_user)):
+               session: Session = DB, user: str = Depends(current_user)):
     email = _email(session, email_id)
     if email.status in ("sent", "marked_sent"):
         flash(request, "This email was already sent and can no longer be edited.", "warn")
@@ -926,7 +1060,7 @@ def email_save(request: Request, email_id: int, to_email: str = Form(""), subjec
 
 
 @app.post("/emails/{email_id}/send", **POST)
-def email_send(request: Request, email_id: int, session: Session = Depends(db), user: str = Depends(current_user)):
+def email_send(request: Request, email_id: int, session: Session = DB, user: str = Depends(current_user)):
     """The only place an email leaves the system: a logged-in person clicked Send on this one draft."""
     email = _email(session, email_id)
     try:
@@ -939,7 +1073,7 @@ def email_send(request: Request, email_id: int, session: Session = Depends(db), 
 
 
 @app.post("/emails/{email_id}/mark-sent", **POST)
-def email_mark_sent(request: Request, email_id: int, session: Session = Depends(db), user: str = Depends(current_user)):
+def email_mark_sent(request: Request, email_id: int, session: Session = DB, user: str = Depends(current_user)):
     email = _email(session, email_id)
     if email.status in ("sent", "marked_sent"):
         flash(request, "Already recorded as sent.", "warn")
@@ -950,7 +1084,7 @@ def email_mark_sent(request: Request, email_id: int, session: Session = Depends(
 
 
 @app.post("/emails/{email_id}/delete", **POST)
-def email_delete(request: Request, email_id: int, session: Session = Depends(db), user: str = Depends(current_user)):
+def email_delete(request: Request, email_id: int, session: Session = DB, user: str = Depends(current_user)):
     email = _email(session, email_id)
     supplier_id = email.supplier_id
     if email.status in ("sent", "marked_sent"):
@@ -963,10 +1097,13 @@ def email_delete(request: Request, email_id: int, session: Session = Depends(db)
 
 # ------------------------------------------------------------------ settings
 RULE_FIELDS: list[tuple[str, str, str, str]] = [
-    ("thresholds.min_net_profit", "Minimum net profit per unit ($)", "float", "A deal must clear this after every cost."),
+    ("thresholds.min_net_profit", "Minimum net profit per unit ($)", "float", "A deal must clear this after every cost. 0 = only the percentages count."),
     ("thresholds.min_roi_pct", "Minimum ROI (%)", "float", "Net profit divided by landed cost."),
     ("thresholds.min_margin_pct", "Minimum net margin (%)", "float", "Net profit divided by sale price."),
     ("thresholds.require_pessimistic_profit", "Must still profit in the pessimistic case", "bool", "90-day low price, twice the time to sell, seasonal markdown."),
+    ("thresholds.fast_seller_monthly_sold", "Fast sellers: bought per month at least", "int", "All sellers together, from Keepa. These products only need the lower ROI and margin below. 0 turns this off."),
+    ("thresholds.fast_seller_min_roi_pct", "Fast sellers: minimum ROI (%)", "float", "Never stricter than the normal minimum."),
+    ("thresholds.fast_seller_min_margin_pct", "Fast sellers: minimum net margin (%)", "float", ""),
     ("skip_rules.max_amazon_instock_pct_90d", "Skip if Amazon was in stock more than (% of 90 days)", "float", ""),
     ("skip_rules.max_fba_offers", "Skip if more FBA offers than", "int", ""),
     ("skip_rules.max_price_drop_pct_90d", "Skip if price dropped more than (% vs 90-day average)", "float", ""),
@@ -977,6 +1114,7 @@ RULE_FIELDS: list[tuple[str, str, str, str]] = [
     ("spend_filter.max_min_order_cost", "Spend filter amount ($)", "float", ""),
     ("planner.max_weeks_of_stock", "Order planner: most weeks of stock in one item", "float", ""),
     ("planner.concentration_warning_pct", "Order planner: warn when one item takes more than (% of spend)", "float", ""),
+    ("keepa_upload.max_age_days", "Warn when uploaded Keepa data is older than (days)", "int", "Prices move. Export the codes from Keepa again before ordering."),
 ]
 COST_FIELDS: list[tuple[str, str, str, str]] = [
     ("sales_tax.has_resale_certificate", "We have a resale certificate", "bool", "When off, the prep center's state sales tax is added to every purchase."),
@@ -990,6 +1128,9 @@ COST_FIELDS: list[tuple[str, str, str, str]] = [
     ("reserves.defect_buffer_pct", "Defect and damage buffer (% of unit cost)", "float", ""),
     ("seller_plan.expected_monthly_units", "Units per month the $39.99 plan fee is spread over", "int", ""),
     ("scenario.pessimistic_time_multiplier", "Pessimistic case: time to sell multiplied by", "float", ""),
+    ("self_prep.supplies_per_unit", "Self-prep: supplies per unit ($)", "float", "Labels, bags, boxes and tape when we prep it ourselves."),
+    ("self_prep.labor_per_unit", "Self-prep: our time per unit ($)", "float", "0 leaves our own time out of the self-prep numbers."),
+    ("self_prep.sales_tax_pct", "Self-prep: our sales tax (%)", "float", "Only used while we have no resale certificate. Riverview, FL is 7.5%."),
     ("outreach.max_emails_per_hour", "Email limit per hour", "int", ""),
     ("outreach.max_emails_per_day", "Email limit per day", "int", ""),
     ("outreach.follow_up_after_days", "Remind me to follow up after (days)", "int", ""),
@@ -1021,30 +1162,58 @@ def _parse_fields(form, fields: list[tuple[str, str, str, str]]) -> tuple[dict[s
 
 
 @app.get("/settings", response_class=HTMLResponse)
-def settings_page(request: Request, session: Session = Depends(db)):
+def settings_page(request: Request, session: Session = DB):
     cfg = load_config()
     env = get_env()
-    try:
-        if env.mock_mode:
-            source_status = get_market_source().status()
-        elif env.keepa_api_key:
-            source_status = {"source": "keepa", "note": "Key present; token status is read during a run."}
-        elif keepa_export_files():
-            files = keepa_export_files()
-            source_status = {"source": "keepa_export", "note": f"{len(files)} Keepa Pro export(s), newest {files[-1].name}."}
-        else:
-            source_status = {"source": "none", "note": "No Keepa export and no Keepa key."}
-    except Exception as exc:
-        source_status = {"source": "error", "note": str(exc)}
     return page(request, "settings.html", session, business=get_business(session), business_fields=list(BUSINESS_DEFAULTS),
                 rule_fields=[(d, l, k, h, _value(cfg.rules, d)) for d, l, k, h in RULE_FIELDS],
                 cost_fields=[(d, l, k, h, _value(cfg.costs, d)) for d, l, k, h in COST_FIELDS],
-                weights=cfg.rules.scoring.weights, fee_audit=audit_fees(cfg.fees), env=env, source_status=source_status,
-                users=session.scalars(select(User).order_by(User.username)).all())
+                weights=cfg.rules.scoring.weights, fee_audit=audit_fees(cfg.fees), env=env, keepa=keepa_upload_summary(session),
+                users=session.scalars(select(User).order_by(User.username)).all(),
+                auto=scheduler.status(session, cfg), keepa_load=keepa_load(session, cfg))
+
+
+KEEPA_SMALLEST_PLAN_PER_DAY = 20 * 60 * 24   # the smallest Keepa plan refills about 20 tokens a minute
+
+
+def keepa_load(session: Session, cfg) -> dict[str, Any]:
+    """Rough Keepa token use of the automatic runs, to show beside the interval setting."""
+    query = select(func.count(func.distinct(SupplierItem.code))).join(Supplier, SupplierItem.supplier_id == Supplier.id)
+    if market_mode(session) != "sample":
+        query = query.where(Supplier.is_sample.is_(False))
+    codes = session.scalar(query) or 0
+    per_run = estimate_tokens(codes, buybox=True, offers=None)
+    runs_per_day = 24 * 60 / cfg.rules.schedule.every_minutes
+    per_day = int(per_run * runs_per_day)
+    return {"codes": codes, "per_run": per_run, "per_day": per_day, "runs_per_day": runs_per_day,
+            "smallest_plan_per_day": KEEPA_SMALLEST_PLAN_PER_DAY,
+            "over": per_day > KEEPA_SMALLEST_PLAN_PER_DAY}
+
+
+@app.post("/settings/schedule", **POST)
+async def settings_schedule(request: Request, session: Session = DB, user: str = Depends(current_user)):
+    form = await request.form()
+    enabled = form.get("enabled") == "1"
+    try:
+        minutes = int(float(str(form.get("every_minutes", "")).strip()))
+    except ValueError:
+        flash(request, "Minutes between runs: enter a whole number.", "bad")
+        return RedirectResponse("/settings#schedule", status_code=303)
+    try:
+        save_rules({"schedule.enabled": enabled, "schedule.every_minutes": minutes})
+    except ConfigError as exc:
+        flash(request, f"Not saved: {exc.args[0] if exc.args else exc}. Use 15 to 1440 minutes.", "bad")
+        return RedirectResponse("/settings#schedule", status_code=303)
+    log_activity(session, user, "settings_schedule", "settings", None, f"{'on' if enabled else 'off'}, every {minutes} minutes")
+    if enabled:
+        flash(request, f"Automatic runs are on, every {minutes} minutes while the dashboard is running.")
+    else:
+        flash(request, "Automatic runs are off. Press \"Run the deal finder\" on the Deals page to run by hand.")
+    return RedirectResponse("/settings#schedule", status_code=303)
 
 
 @app.post("/settings/business", **POST)
-async def settings_business(request: Request, session: Session = Depends(db), user: str = Depends(current_user)):
+async def settings_business(request: Request, session: Session = DB, user: str = Depends(current_user)):
     form = await request.form()
     profile = {key: str(form.get(key, "")).strip()[:600] for key in BUSINESS_DEFAULTS}
     set_setting(session, "business", profile, user)
@@ -1054,7 +1223,7 @@ async def settings_business(request: Request, session: Session = Depends(db), us
 
 
 @app.post("/settings/rules", **POST)
-async def settings_rules(request: Request, session: Session = Depends(db), user: str = Depends(current_user)):
+async def settings_rules(request: Request, session: Session = DB, user: str = Depends(current_user)):
     form = await request.form()
     updates, errors = _parse_fields(form, RULE_FIELDS)
     weights = {}
@@ -1066,9 +1235,9 @@ async def settings_rules(request: Request, session: Session = Depends(db), user:
     if not errors:
         try:
             save_rules({**updates, **weights})
-            run_pipeline(session, load_config(reload=True), username=user)
+            done = await run_in_threadpool(recalculate, session, user)   # keep the page responsive for the other user
             log_activity(session, user, "settings_rules", "settings")
-            flash(request, "Rules saved. Deals were recalculated.")
+            flash(request, "Rules saved. " + ("Deals were recalculated." if done else BUSY_NOTE))
         except ConfigError as exc:
             errors.append(str(exc))
     for error in errors:
@@ -1077,15 +1246,15 @@ async def settings_rules(request: Request, session: Session = Depends(db), user:
 
 
 @app.post("/settings/costs", **POST)
-async def settings_costs(request: Request, session: Session = Depends(db), user: str = Depends(current_user)):
+async def settings_costs(request: Request, session: Session = DB, user: str = Depends(current_user)):
     form = await request.form()
     updates, errors = _parse_fields(form, COST_FIELDS)
     if not errors:
         try:
             save_costs(updates)
-            run_pipeline(session, load_config(reload=True), username=user)
+            done = await run_in_threadpool(recalculate, session, user)   # keep the page responsive for the other user
             log_activity(session, user, "settings_costs", "settings")
-            flash(request, "Costs saved. Deals were recalculated.")
+            flash(request, "Costs saved. " + ("Deals were recalculated." if done else BUSY_NOTE))
         except ConfigError as exc:
             errors.append(str(exc))
     for error in errors:
@@ -1095,7 +1264,7 @@ async def settings_costs(request: Request, session: Session = Depends(db), user:
 
 @app.post("/settings/password", **POST)
 def settings_password(request: Request, current: str = Form(""), new: str = Form(""), confirm: str = Form(""),
-                      session: Session = Depends(db), user: str = Depends(current_user)):
+                      session: Session = DB, user: str = Depends(current_user)):
     account = session.scalar(select(User).where(User.username == user))
     if account is None or not verify_password(current, account.password_hash):
         flash(request, "Your current password is not right.", "bad")
@@ -1121,7 +1290,7 @@ CHECKLIST = [
     ("bank", "Open a separate business bank account"),
     ("address", "Get a mailing address for email footers (a PO box or virtual mailbox is fine) and fill in Settings > Business details"),
     ("seller_account", "Open an Amazon seller account (Professional plan, $39.99 a month)"),
-    ("keepa", "Subscribe to Keepa Pro (€29 a month) and give Claude one Product Viewer export to build the importer"),
+    ("keepa", "Subscribe to Keepa Pro (€29 a month) and upload a Product Viewer export on Settings"),
     ("smtp", "Turn on 2-step verification on the Gmail, create an App Password and paste it into .env as SMTP_PASSWORD"),
     ("passwords", "Change both dashboard passwords under Settings and delete the USER1/USER2_PASSWORD lines from .env"),
     ("fees", "Check the fee tables against Seller Central, including the 2027 fee card (about 20 minutes)"),
@@ -1135,7 +1304,7 @@ CHECKLIST = [
 
 
 @app.get("/getting-started", response_class=HTMLResponse)
-def getting_started(request: Request, session: Session = Depends(db)):
+def getting_started(request: Request, session: Session = DB):
     done = get_setting(session, "checklist", {}) or {}
     cfg = load_config()
     sole_ok = session.scalars(select(Supplier).where(Supplier.sole_prop_ok.in_(["yes", "likely"]), Supplier.is_sample.is_(False)).order_by(Supplier.name)).all()
@@ -1144,7 +1313,7 @@ def getting_started(request: Request, session: Session = Depends(db)):
 
 
 @app.post("/getting-started/toggle", **POST)
-def checklist_toggle(request: Request, item: str = Form(...), session: Session = Depends(db), user: str = Depends(current_user)):
+def checklist_toggle(request: Request, item: str = Form(...), session: Session = DB, user: str = Depends(current_user)):
     if item not in {key for key, _ in CHECKLIST}:
         raise HTTPException(400, "Unknown checklist item.")
     done = dict(get_setting(session, "checklist", {}) or {})
@@ -1158,7 +1327,7 @@ def checklist_toggle(request: Request, item: str = Form(...), session: Session =
 
 
 @app.get("/activity", response_class=HTMLResponse)
-def activity_page(request: Request, session: Session = Depends(db)):
+def activity_page(request: Request, session: Session = DB):
     rows = session.scalars(select(Activity).order_by(Activity.created_at.desc()).limit(200)).all()
     runs = session.scalars(select(Run).order_by(Run.id.desc()).limit(10)).all()
     return page(request, "activity.html", session, rows=rows, runs=runs)

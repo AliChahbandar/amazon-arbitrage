@@ -209,41 +209,39 @@ def test_supplier_crm_flow_and_draft_is_not_sent(signed_in):
         assert [n.username for n in supplier.notes_log] == ["ali"]
 
 
-def test_keepa_barcodes_download_and_export_upload(signed_in, tmp_path):
-    from sqlalchemy import select
+def test_changes_are_saved_before_the_redirect_is_sent(signed_in):
+    """A browser follows a redirect at once, so a form's changes must be in the database before the response goes
+    out. Otherwise "Draft email" lands on "That draft no longer exists"."""
+    from fastapi.testclient import TestClient
+    from sqlalchemy import func, select
 
     from arb.db import session_scope
-    from arb.models import Supplier, SupplierItem
-    from arb.paths import keepa_export_files
-    from tests.test_keepa_export import SINGLE, write_export
+    from arb.models import OutreachEmail, Supplier
+    from arb.web.app import app
+
+    def drafts() -> int:
+        with session_scope() as session:
+            return session.scalar(select(func.count(OutreachEmail.id)))
+
+    seen: dict[str, int] = {}
+
+    async def probe(scope, receive, send):
+        async def watch(message):
+            if message["type"] == "http.response.start" and scope.get("method") == "POST":
+                seen["drafts_when_response_starts"] = drafts()
+            await send(message)
+
+        await app(scope, receive, watch)
 
     with session_scope() as session:
-        supplier = session.scalars(select(Supplier).join(SupplierItem).limit(1)).first()
-        codes = session.scalars(select(SupplierItem.code).where(SupplierItem.supplier_id == supplier.id).order_by(SupplierItem.id)).all()
-        supplier_url = f"/suppliers/{supplier.id}"
-    page = signed_in.get(supplier_url).text
-    assert "Amazon data from Keepa" in page and f"{supplier_url}/keepa-barcodes/1.txt" in page
-    part = signed_in.get(f"{supplier_url}/keepa-barcodes/1.txt")
-    assert part.status_code == 200 and part.text.split() == list(dict.fromkeys(codes))[:5000]
-    assert "attachment" in part.headers["content-disposition"]
-    assert signed_in.get(f"{supplier_url}/keepa-barcodes/99.txt").status_code == 404
-
-    csrf = token(signed_in, supplier_url)
-    before = set(keepa_export_files())
-    try:
-        good = write_export(tmp_path / "KeepaExport-web.xlsx", [SINGLE])
-        with open(good, "rb") as fh:
-            done = signed_in.post("/keepa/upload", data={"csrf_token": csrf, "back": f"{supplier_url}#keepa"},
-                                  files={"file": ("KeepaExport-web.xlsx", fh)})
-        assert "Keepa export saved: 1 Amazon listings" in done.text and "KeepaExport-web.xlsx" in done.text
-        bad = write_export(tmp_path / "notkeepa.xlsx", [SINGLE], header=["Locale", "ASIN"])
-        with open(bad, "rb") as fh:
-            refused = signed_in.post("/keepa/upload", data={"csrf_token": csrf}, files={"file": ("notkeepa.xlsx", fh)})
-        assert "not a Keepa Product Viewer export" in refused.text
-        assert len(set(keepa_export_files()) - before) == 1          # the refused file was not kept
-    finally:
-        for path in set(keepa_export_files()) - before:
-            path.unlink()
+        supplier_id = session.scalars(select(Supplier).where(Supplier.kind != "watchlist")).first().id
+    csrf = token(signed_in, "/suppliers")
+    before = drafts()
+    browser = TestClient(probe, cookies=signed_in.cookies)
+    response = browser.post(f"/suppliers/{supplier_id}/emails", data={"template_key": "follow_up", "csrf_token": csrf},
+                            follow_redirects=False)
+    assert response.status_code == 303 and response.headers["location"].startswith("/emails/")
+    assert seen["drafts_when_response_starts"] == before + 1
 
 
 def test_settings_validation_rejects_bad_weights(signed_in, session_dirs):
@@ -251,12 +249,235 @@ def test_settings_validation_rejects_bad_weights(signed_in, session_dirs):
     csrf = token(signed_in, "/settings")
     form = {"thresholds.min_net_profit": "2", "thresholds.min_roi_pct": "30", "thresholds.min_margin_pct": "15",
             "skip_rules.max_amazon_instock_pct_90d": "30", "skip_rules.max_fba_offers": "15", "skip_rules.max_price_drop_pct_90d": "15",
-            "skip_rules.min_monthly_sales": "1", "buy_quantity.weeks_of_stock_min": "6", "buy_quantity.weeks_of_stock_max": "8", "spend_filter.max_min_order_cost": "3000",
-            "planner.max_weeks_of_stock": "26", "planner.concentration_warning_pct": "50", "weight_margin": "90", "weight_roi": "30",
+            "skip_rules.min_monthly_sales": "1",
+            "buy_quantity.weeks_of_stock_min": "6", "buy_quantity.weeks_of_stock_max": "8", "spend_filter.max_min_order_cost": "3000",
+            "planner.max_weeks_of_stock": "26", "planner.concentration_warning_pct": "50", "keepa_upload.max_age_days": "7",
+            "thresholds.fast_seller_monthly_sold": "0", "thresholds.fast_seller_min_roi_pct": "20",
+            "thresholds.fast_seller_min_margin_pct": "10",
+            "weight_margin": "90", "weight_roi": "30",
             "weight_velocity": "15", "weight_competition": "12.5", "weight_stability": "12.5", "csrf_token": csrf}
     response = signed_in.post("/settings/rules", data=form)
     assert "must add to 100" in response.text
     assert (session_dirs["config"] / "rules.yaml").read_text() == before               # nothing was written
+
+
+def test_automatic_runs_settings(signed_in, session_dirs):
+    rules = session_dirs["config"] / "rules.yaml"
+    before = rules.read_text()
+    page = signed_in.get("/settings").text
+    assert "Automatic runs" in page and 'name="every_minutes"' in page and "Keepa tokens" in page
+    try:
+        csrf = token(signed_in, "/settings")
+        signed_in.post("/settings/schedule", data={"enabled": "1", "every_minutes": "30", "csrf_token": csrf})
+        from arb.config import load_config
+
+        schedule = load_config(reload=True).rules.schedule
+        assert schedule.enabled and schedule.every_minutes == 30
+        assert "# automatic runs" in rules.read_text()                      # comments survive the edit
+
+        csrf = token(signed_in, "/settings")
+        response = signed_in.post("/settings/schedule", data={"every_minutes": "5", "csrf_token": csrf})
+        assert "15 to 1440" in response.text
+        assert load_config(reload=True).rules.schedule.every_minutes == 30   # bad value not saved
+
+        csrf = token(signed_in, "/settings")
+        signed_in.post("/settings/schedule", data={"every_minutes": "60", "csrf_token": csrf})   # box unticked
+        assert load_config(reload=True).rules.schedule.enabled is False
+        assert "Automatic runs are off" in signed_in.get("/").text
+    finally:
+        rules.write_text(before)
+        from arb.config import clear_config_cache
+
+        clear_config_cache()
+
+
+def test_a_settings_change_recalculates_without_new_lookups(signed_in, session_dirs, monkeypatch):
+    """Saving a cost re-prices the stored deals from their saved market data. It must not look every item up again:
+    with a Keepa key that spends tokens on every save and can keep the page waiting for minutes."""
+    from sqlalchemy import select
+
+    from arb import pipeline
+    from arb.config import clear_config_cache, load_config
+    from arb.db import session_scope
+    from arb.models import Deal
+    from arb.web.app import COST_FIELDS, _value
+
+    def no_lookups():
+        raise AssertionError("a settings change must not look items up again")
+
+    def cost_form(**changes):
+        costs_now = load_config(reload=True).costs
+        form = {dotted: ("1" if _value(costs_now, dotted) else "") if kind == "bool" else str(_value(costs_now, dotted))
+                for dotted, _, kind, _ in COST_FIELDS}
+        return {**form, **changes, "csrf_token": token(signed_in, "/settings")}
+
+    costs = session_dirs["config"] / "costs.yaml"
+    before = costs.read_text()
+    original = cost_form()
+    with session_scope() as session:
+        deal = session.scalars(select(Deal).where(Deal.status == "pass")).first()
+        deal_id, freight = deal.id, deal.econ["base"]["freight_to_prep"]
+    monkeypatch.setattr(pipeline, "get_market_source", no_lookups)
+    try:
+        response = signed_in.post("/settings/costs", data=cost_form(**{"freight.supplier_to_prep_per_lb": "5"}))
+        assert "Deals were recalculated" in response.text
+        with session_scope() as session:
+            assert session.get(Deal, deal_id).econ["base"]["freight_to_prep"] > freight
+    finally:
+        monkeypatch.undo()
+        signed_in.post("/settings/costs", data={**original, "csrf_token": token(signed_in, "/settings")})
+        costs.write_text(before)
+        clear_config_cache()
+
+
+def test_new_deals_filter(signed_in):
+    page = signed_in.get("/?new=1").text
+    assert "started passing in the last 24 hours" in page
+    assert signed_in.get("/?new=1&status=all").status_code == 200
+
+
+def test_run_by_hand_waits_for_a_run_in_progress(signed_in):
+    from arb.pipeline import run_slot
+
+    csrf = token(signed_in, "/")
+    with run_slot() as held:
+        assert held
+        response = signed_in.post("/run", data={"csrf_token": csrf})
+    assert "already in progress" in response.text
+
+
+def test_deals_table_shows_self_prep_roi_and_sales_and_sorts_by_roi(signed_in):
+    html = signed_in.get("/").text
+    head = html[html.index("<thead>"):html.index("</thead>")]
+    for label in ("Self-prep ROI", "Bought / month"):
+        assert label in head
+    assert re.search(r'<th class="r" aria-sort="descending"><a [^>]*>ROI', head)        # best ROI first by default
+    assert signed_in.get("/?status=all&sort=bought").status_code == 200
+    assert signed_in.get("/?status=all&sort=self_prep_roi").status_code == 200
+    assert "Self-prep winners" in html
+
+
+def test_bought_per_month_filter_and_self_prep_tab(signed_in):
+    from sqlalchemy import select
+
+    from arb.db import session_scope
+    from arb.models import Deal
+
+    with session_scope() as session:
+        deals = session.scalars(select(Deal)).all()
+        busy = max(deals, key=lambda d: d.monthly_sold or 0)
+        floor, busy_title = busy.monthly_sold, busy.title
+        quiet_titles = [d.title for d in deals if (d.monthly_sold or 0) < floor]
+        winner = next((d for d in deals if d.status == "fail"), None)
+        winner.self_prep_pass, winner_title = True, winner.title
+    page = signed_in.get(f"/?status=all&min_bought={floor}").text
+    assert busy_title in page and not any(f">{t}<" in page for t in quiet_titles)
+    tab = signed_in.get("/?status=self_prep").text
+    assert winner_title in tab
+
+
+def test_deal_detail_has_a_self_prep_column(signed_in):
+    from sqlalchemy import select
+
+    from arb.db import session_scope
+    from arb.models import Deal
+
+    with session_scope() as session:
+        deal_id = session.scalars(select(Deal)).first().id
+    detail = signed_in.get(f"/deals/{deal_id}/detail").text
+    assert "If we prep it" in detail and "Bought last month" in detail
+
+
+def test_keepa_export_upload_and_delete(signed_in, tmp_path):
+    from sqlalchemy import select
+
+    from arb.db import session_scope
+    from arb.models import KeepaSnapshot, KeepaUpload
+    from tests.test_keepa_export import MASK, NO_BUYBOX, write_export
+
+    page = signed_in.get("/settings").text
+    assert "Upload a Keepa export" in page
+    path = write_export(tmp_path / "keepa.csv", [MASK, NO_BUYBOX])
+    csrf = token(signed_in, "/settings")
+    with open(path, "rb") as fh:
+        response = signed_in.post("/settings/keepa", data={"csrf_token": csrf}, files={"file": ("keepa.csv", fh, "text/csv")})
+    assert "Loaded 2 products from keepa.csv" in response.text
+    assert "2 Amazon products" in response.text
+    with session_scope() as session:
+        upload_id = session.scalars(select(KeepaUpload)).one().id
+        assert len(session.scalars(select(KeepaSnapshot)).all()) == 2
+    removed = signed_in.post(f"/settings/keepa/{upload_id}/delete", data={"csrf_token": token(signed_in, "/settings")})
+    assert "Removed keepa.csv" in removed.text
+    with session_scope() as session:
+        assert session.scalars(select(KeepaUpload)).first() is None
+
+
+def test_a_file_that_is_not_a_keepa_export_is_refused(signed_in, tmp_path):
+    path = tmp_path / "prices.csv"
+    path.write_text("UPC,Cost\n012345678905,4.10\n", encoding="utf-8")
+    with open(path, "rb") as fh:
+        response = signed_in.post("/settings/keepa", data={"csrf_token": token(signed_in, "/settings")},
+                                  files={"file": ("prices.csv", fh, "text/csv")})
+    assert "does not look like a Keepa export" in response.text
+
+
+def test_codes_for_keepa_download_and_shipping_checkbox(signed_in):
+    from sqlalchemy import select
+
+    from arb.db import session_scope
+    from arb.models import Supplier, SupplierItem
+
+    with session_scope() as session:
+        supplier = Supplier(slug="keepa_codes_test", name="Keepa Codes Test")
+        session.add(supplier)
+        session.flush()
+        for code in ("8809505547711", "028901051709", "8809505547711", "bad"):
+            session.add(SupplierItem(supplier_id=supplier.id, code=code, each_cost=1.0))
+        supplier_id = supplier.id
+    page = signed_in.get(f"/suppliers/{supplier_id}").text
+    assert "Codes for Keepa" in page and "Price includes shipping to us" in page
+    download = signed_in.get(f"/suppliers/{supplier_id}/keepa-codes.txt")
+    assert download.status_code == 200 and download.headers["content-type"].startswith("text/plain")
+    assert "attachment" in download.headers["content-disposition"]
+    assert download.text.split() == ["8809505547711", "028901051709"]
+
+    form = {"status": "not_contacted", "price_includes_shipping": "1", "csrf_token": token(signed_in, f"/suppliers/{supplier_id}")}
+    signed_in.post(f"/suppliers/{supplier_id}/update", data=form)
+    with session_scope() as session:
+        assert session.get(Supplier, supplier_id).price_includes_shipping is True
+
+
+def test_fast_seller_bar_on_the_settings_page(signed_in, session_dirs):
+    from arb.config import clear_config_cache, load_config
+    from arb.web.app import RULE_FIELDS, _value
+
+    rules = session_dirs["config"] / "rules.yaml"
+    before = rules.read_text()
+    page = signed_in.get("/settings").text
+    assert "Fast sellers: bought per month at least" in page and "Fast sellers: minimum ROI (%)" in page
+    current = load_config(reload=True).rules
+    form = {dotted: ("1" if _value(current, dotted) else "") if kind == "bool" else str(_value(current, dotted))
+            for dotted, _, kind, _ in RULE_FIELDS}
+    form.update({f"weight_{k}": str(getattr(current.scoring.weights, k)) for k in ("margin", "roi", "velocity", "competition", "stability")})
+    form.update({"thresholds.min_roi_pct": "25", "thresholds.min_margin_pct": "12", "thresholds.fast_seller_monthly_sold": "1,000",
+                 "thresholds.fast_seller_min_roi_pct": "20", "thresholds.fast_seller_min_margin_pct": "10",
+                 "csrf_token": token(signed_in, "/settings")})
+    try:
+        assert "Rules saved" in signed_in.post("/settings/rules", data=form).text
+        t = load_config(reload=True).rules.thresholds
+        assert (t.min_roi_pct, t.min_margin_pct, t.fast_seller_monthly_sold, t.fast_seller_min_roi_pct, t.fast_seller_min_margin_pct) \
+            == (25, 12, 1000, 20, 10)
+    finally:
+        rules.write_text(before)
+        clear_config_cache()
+
+
+def test_codes_for_keepa_split_into_parts():
+    from arb.web.app import code_parts
+
+    codes = [f"{n:012d}" for n in range(250)]
+    assert [len(p) for p in code_parts(codes, 100)] == [100, 100, 50]
+    assert code_parts([], 100) == []
 
 
 def test_logout(signed_in):
@@ -265,7 +486,7 @@ def test_logout(signed_in):
     assert signed_in.get("/", follow_redirects=False).status_code == 303
 
 
-def test_rejected_deals_leave_the_list_and_watching_has_a_tab(signed_in):
+def test_rejected_deals_leave_the_list_and_watching_has_a_tab(client):
     from markupsafe import escape
 
     from arb.db import session_scope
@@ -280,6 +501,8 @@ def test_rejected_deals_leave_the_list_and_watching_has_a_tab(signed_in):
         keep, drop = passing[0], passing[1]
         keep.review_status, drop.review_status = "watching", "rejected"
         keep_title, drop_title = str(escape(keep.title[:30])), str(escape(drop.title[:30]))
+    signed_in = client
+    signed_in.post("/login", data={"username": "ali", "password": "correct-horse-1", "csrf_token": token(signed_in)})
     page = signed_in.get("/?status=pass&spend=off").text
     assert keep_title in page and drop_title not in page and ">Watching<" in page
     assert drop_title in signed_in.get("/?status=pass&spend=off&review=rejected").text

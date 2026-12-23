@@ -2,7 +2,7 @@
 import datetime as dt
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from arb import pipeline
 from arb.models import Deal, Supplier, SupplierItem
@@ -64,6 +64,20 @@ def test_the_sample_traps_are_caught(db_session, run):
     assert by_brand["Ravensburger"].status == "fail" and "pessimistic" in by_brand["Ravensburger"].reasons[0]
 
 
+def test_loading_sample_data_leaves_existing_sample_files_alone(db_session, session_dirs):
+    """The sample files are committed to git; rewriting them on every first run leaves a modified file behind."""
+    import os
+
+    from arb.sources import mock_data
+
+    files = mock_data.write_sample_files(session_dirs["data"] / "sample")
+    old = 1_500_000_000_000_000_000
+    for path in files:
+        os.utime(path, ns=(old, old))
+    assert pipeline.ensure_sample_data(db_session)
+    assert [path.stat().st_mtime_ns for path in files] == [old] * len(files)
+
+
 def test_rerun_keeps_review_decisions(db_session, cfg, run):
     deal = db_session.scalars(select(Deal).where(Deal.status == "pass")).first()
     deal.review_status, deal.reviewed_by, deal.review_note = "approved", "ali", "order 5 cases"
@@ -104,6 +118,62 @@ def test_a_failed_api_call_never_stops_a_run(db_session, cfg):
     result = pipeline.run_pipeline(db_session, cfg, DeadSource(), today=TODAY)
     assert result.finished_at is not None and result.deals_total == 0
     assert any("unreachable" in e for e in result.errors)
+
+
+class _DeadSource:
+    name, is_mock = "dead", True
+
+    def __init__(self):
+        self.errors = []
+
+    def lookup(self, codes, *, with_offers=False):
+        raise ConnectionError("Keepa is unreachable")
+
+    def status(self):
+        return {}
+
+
+def test_a_failed_lookup_keeps_deals_and_review_notes(db_session, cfg, run):
+    deal = db_session.scalars(select(Deal).where(Deal.status == "pass")).first()
+    deal.review_status, deal.reviewed_by, deal.review_note = "approved", "ali", "order 5 cases"
+    profit = deal.net_profit
+    db_session.flush()
+    result = pipeline.run_pipeline(db_session, cfg, _DeadSource(), today=TODAY)
+    db_session.flush()
+    again = db_session.get(Deal, deal.id)
+    assert again is not None and result.deals_total == run.deals_total
+    assert (again.review_status, again.review_note, again.net_profit) == ("approved", "order 5 cases", profit)
+    assert again.flags[0]["key"] == "stale"                                  # first, so the row shows it
+    pipeline.run_pipeline(db_session, cfg, _DeadSource(), today=TODAY)
+    assert sum(f["key"] == "stale" for f in db_session.get(Deal, deal.id).flags) == 1
+    pipeline.run_pipeline(db_session, cfg, MockSource(), today=TODAY)       # a good run clears the warning
+    assert not any(f["key"] == "stale" for f in db_session.get(Deal, deal.id).flags)
+
+
+def test_rescore_follows_new_settings_and_keeps_the_rest(db_session, cfg, run):
+    deal = db_session.scalars(select(Deal).where(Deal.status == "pass")).first()
+    deal.review_status, deal.review_note = "approved", "order 5 cases"
+    deal.flags = [{"key": "stale", "label": "Not refreshed"}, *deal.flags, {"key": "gated_for_us", "label": "Gated for our account"}]
+    deal.econ = {**deal.econ, "official_fees": {"total": 4.10}}
+    run_id = deal.run_id
+    db_session.flush()
+    stricter = cfg.model_copy(deep=True)
+    stricter.rules.thresholds.min_net_profit = 500
+    assert pipeline.rescore_deals(db_session, stricter, today=TODAY) == run.deals_total
+    db_session.flush()
+    again = db_session.get(Deal, deal.id)
+    assert again.status == "fail" and again.passing_since is None and "under $500.00" in again.reasons[0]
+    assert (again.review_status, again.review_note, again.run_id) == ("approved", "order 5 cases", run_id)
+    assert again.flags[0]["key"] == "stale" and again.flags[-1]["key"] == "gated_for_us"
+    assert again.econ["official_fees"] == {"total": 4.10}
+
+
+def test_a_deal_goes_when_its_price_list_line_goes(db_session, cfg, run):
+    deal = db_session.scalars(select(Deal).where(Deal.supplier_name != "Watchlist")).first()
+    db_session.execute(delete(SupplierItem).where(SupplierItem.supplier_id == deal.supplier_id, SupplierItem.code == deal.code))
+    pipeline.run_pipeline(db_session, cfg, MockSource(), today=TODAY)
+    db_session.flush()
+    assert db_session.get(Deal, deal.id) is None
 
 
 def test_real_data_run_drops_sample_suppliers(db_session, cfg):
@@ -209,7 +279,17 @@ def test_category_comparison(db_session, cfg, run):
 def test_reports_are_written(db_session, cfg, run, tmp_path):
     paths = write_reports(db_session, cfg, tmp_path)
     assert set(paths) == {"deals", "categories", "summary"} and all(p.exists() for p in paths.values())
-    header = paths["deals"].read_text().splitlines()[0]
+    header = paths["deals"].read_text(encoding="utf-8-sig").splitlines()[0]
     assert header.startswith("status,score,net_profit,margin_pct,roi_pct,pess_profit")     # margin first
-    summary = paths["summary"].read_text()
+    summary = paths["summary"].read_text(encoding="utf-8")
     assert "SAMPLE DATA" in summary and "Top deals by net profit per unit" in summary
+
+
+def test_reports_keep_any_character_in_a_title(db_session, cfg, run, tmp_path):
+    """Amazon titles carry characters the Windows default encoding cannot write, such as a star."""
+    deal = db_session.scalars(select(Deal).where(Deal.status == "pass")).first()
+    deal.title = "Star ★ Sticker Set, Ø 2 cm, 100 Count"
+    db_session.flush()
+    paths = write_reports(db_session, cfg, tmp_path)
+    assert "Star ★ Sticker Set" in paths["deals"].read_text(encoding="utf-8-sig")
+    assert "Star ★ Sticker Set" in paths["summary"].read_text(encoding="utf-8")

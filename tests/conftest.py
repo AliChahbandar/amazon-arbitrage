@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 # Must be set before any `arb` module reads the environment.
 os.environ["ARB_FORCE_MOCK"] = "true"
+os.environ["ARB_SCHEDULER"] = "off"   # tests drive the scheduler by hand
 os.environ.setdefault("SESSION_SECRET", "test-secret-not-for-production")
 os.environ["USER1_NAME"] = "ali"
 os.environ["USER1_PASSWORD"] = "correct-horse-1"

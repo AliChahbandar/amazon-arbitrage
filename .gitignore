@@ -5,12 +5,19 @@
 # database + runtime data
 *.db
 *.db-journal
+*.db-wal
+*.db-shm
+data/run.lock
+data/scheduler_state.json
 *.sqlite
 *.sqlite3
 data/uploads/*
 !data/uploads/.gitkeep
 data/reports/
 data/cache/
+# supplier price lists dropped in for automatic import (business data)
+pricelists/*
+!pricelists/.gitkeep
 # python
 __pycache__/
 *.pyc
@@ -22,3 +29,4 @@ venv/
 build/
 dist/
 .DS_Store
+data/*.log

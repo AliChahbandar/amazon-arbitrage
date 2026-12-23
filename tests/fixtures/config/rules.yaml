@@ -1,5 +1,11 @@
 # Deal filters, flags, buy quantity and scoring. Editable from the dashboard (Settings) or by hand.
 
+schedule:                         # automatic runs while the dashboard is running (Settings > Automatic runs)
+  enabled: true
+  every_minutes: 60               # 15 to 1440. Each run re-checks every supplier item on Keepa.
+  pricelists_folder: pricelists   # a price list saved here as NAME.csv/.xlsx, with config/mappings/NAME.yaml, is imported when it changes
+  write_reports: true             # refresh data/reports/ after each automatic run
+
 thresholds:
   min_net_profit: 2.00            # dollars per unit
   min_roi_pct: 30.0

@@ -125,7 +125,7 @@ def render(key: str, context: dict[str, str]) -> tuple[str, str]:
     if not path.exists():
         raise TemplateError(f"Template file missing: {path}")
     try:
-        text = _env().from_string(path.read_text()).render(**context)
+        text = _env().from_string(path.read_text(encoding="utf-8")).render(**context)
     except Exception as exc:
         raise TemplateError(f"Template {key} could not be rendered: {exc}") from exc
     first, _, rest = text.partition("\n")
@@ -155,7 +155,7 @@ def load_brand_lookup() -> dict[str, Any]:
     path = config_dir() / "brand_distributors.yaml"
     if not path.exists():
         return {"meta": {}, "brands": []}
-    return yaml.safe_load(path.read_text()) or {"meta": {}, "brands": []}
+    return yaml.safe_load(path.read_text(encoding="utf-8")) or {"meta": {}, "brands": []}
 
 
 def match_brand(name: str) -> dict[str, Any] | None:

@@ -1,4 +1,4 @@
-"""Without a Keepa key the app shows no deals; it never falls back to invented sample data."""
+"""Without Keepa data (no key, no upload) the app shows no deals; it never falls back to invented sample data."""
 import re
 
 import pytest
@@ -23,10 +23,9 @@ def no_key(session_dirs, tmp_path, monkeypatch):
 
 def test_no_key_means_no_market_data(no_key):
     from arb.settings import get_env
-    from arb.sources.base import NoMarketData, get_market_source
+    from arb.sources.base import NoMarketData, get_market_source, market_mode
 
-    env = get_env()
-    assert not env.mock_mode and not env.has_market_data
+    assert not get_env().mock_mode and market_mode() == "none"
     with pytest.raises(NoMarketData, match="KEEPA_API_KEY"):
         get_market_source()
 
@@ -92,4 +91,4 @@ def test_dashboard_without_a_key_removes_sample_data_and_says_why(no_key):
         assert "No Keepa data yet" in check.text
 
         settings = client.get("/settings").text
-        assert "No Keepa export and no Keepa key, so no prices or deals" in settings
+        assert "No Keepa key and no Keepa upload, so no prices or deals" in settings

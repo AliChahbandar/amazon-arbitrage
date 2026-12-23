@@ -40,6 +40,7 @@
         <div class="field"><label for="moq">Minimum order</label><input id="moq" type="text" name="moq_note" value="{{ s.moq_note }}" size="28"></div>
       </div>
       <div class="field"><label for="notes">About this supplier</label><textarea id="notes" name="notes" rows="3">{{ s.notes }}</textarea></div>
+      <label class="check field"><input type="checkbox" name="price_includes_shipping" value="1" {{ 'checked' if s.price_includes_shipping }}> Price includes shipping to us (a delivered price, like Qogita). Freight from this supplier then counts as $0.</label>
       <label class="check field"><input type="checkbox" name="do_not_contact" value="1" {{ 'checked' if s.do_not_contact }}> Do not contact (they asked us to stop, or we decided not to pursue). Blocks sending.</label>
       <button class="btn btn-primary">Save record</button>
     </form>
@@ -62,29 +63,17 @@
       {% endfor %}
       </tbody></table>
       {% endif %}
+      {% if keepa.codes %}
+      <div class="keepa-codes" style="margin-top:10px">
+        <h3>Codes for Keepa</h3>
+        <p class="small muted">{{ keepa.codes|num }} codes to paste into Keepa's Product Viewer{% if keepa.parts > 1 %}, in {{ keepa.parts }} files of up to {{ keepa.per_file|num }}{% endif %}. Export the result and upload it under <a href="/settings#keepa">Settings</a>.</p>
+        <p class="small">{% for n in range(1, keepa.parts + 1) %}<a class="btn btn-small" href="/suppliers/{{ s.id }}/keepa-codes.txt?part={{ n }}">Download{% if keepa.parts > 1 %} part {{ n }}{% endif %}</a> {% endfor %}
+          <a class="small" href="/suppliers/{{ s.id }}/keepa-codes.txt?fresh=1">Only codes without Keepa data from the last {{ keepa.fresh_days }} days</a></p>
+      </div>
+      {% endif %}
       {% if deals %}<p class="small" style="margin-top:10px">Best deals from this supplier: {% for d in deals[:4] %}{{ d.title[:40] }} (<span class="{{ 'pos' if d.net_profit > 0 else 'neg' }}">{{ d.net_profit|money }}</span>){% if not loop.last %}, {% endif %}{% endfor %}. <a href="/?status=all&amp;supplier={{ s.id }}">See all</a></p>{% endif %}
     </div>
 
-    {% if item_count %}
-    <div class="panel" id="keepa">
-      <h3>Amazon data from Keepa</h3>
-      <p class="small muted">Keepa Pro has no connection for apps, so this step happens on keepa.com: open <strong>Data &rsaquo; Product Viewer</strong>, choose the <strong>UPC / EAN / GTIN</strong> tab, paste one part below and press <strong>Load List</strong>. Then <strong>Export &rsaquo; All active columns &rsaquo; Excel</strong> and upload the file here. Each part uses some of the Keepa quota shown at the top right of Keepa.</p>
-      <p class="small">Barcodes to paste ({{ keepa_parts|length }} part{{ 's' if keepa_parts|length != 1 }} of up to 5,000):
-        {% for n, first, last in keepa_parts %}<a href="/suppliers/{{ s.id }}/keepa-barcodes/{{ n }}.txt">part {{ n }}</a> <span class="muted">({{ "{:,}".format(first) }}&ndash;{{ "{:,}".format(last) }})</span>{% if not loop.last %}, {% endif %}{% endfor %}</p>
-      <form class="row" method="post" action="/keepa/upload" enctype="multipart/form-data">
-        <input type="hidden" name="csrf_token" value="{{ csrf }}">
-        <input type="hidden" name="back" value="/suppliers/{{ s.id }}#keepa">
-        <div class="field" style="margin:0"><label for="keepa-file">Keepa export (.xlsx)</label><input id="keepa-file" type="file" name="file" accept=".xlsx" required></div>
-        <button class="btn">Upload Keepa export</button>
-      </form>
-      {% if keepa_exports %}
-      <table class="breakdown" style="margin-top:10px"><thead><tr><th>Keepa exports on file (all suppliers)</th><th class="r">Size</th></tr></thead><tbody>
-      {% for e in keepa_exports %}<tr><th scope="row">{{ e.name }}<div class="deal-meta">{{ e.saved|nicedate }}</div></th><td class="r num">{{ "%.1f"|format(e.size_mb) }} MB</td></tr>{% endfor %}
-      </tbody></table>
-      <p class="small muted" style="margin-top:6px">Every export on file is used in the next run. A newer export replaces an older one for the same listing.</p>
-      {% endif %}
-    </div>
-    {% endif %}
   </div>
 
   <div>

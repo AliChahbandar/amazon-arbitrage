@@ -38,11 +38,12 @@ built-in sample data through `ARB_FORCE_MOCK=true`; leave that `false`.)
 | Prep centers | 9 US prep centers priced from their own websites (re-checked 2026-12-01) plus 5 quote-only, cost per unit at your volume, default selection, cheapest-versus-default comparison. |
 | Suppliers and outreach | 36 real wholesalers and distributors, a brand-to-distributor lookup for gated brands, a CRM (status, notes, follow-ups, price lists), five email templates, and click-to-send with CAN-SPAM guardrails. Upload a price list on a supplier's page and it goes straight into the deal finder. |
 | Getting started | What wholesalers require, what you can get as sole proprietors today, when an LLC is worth it, and a shared checklist. |
-| Settings | Business details, deal rules, costs, score weights, password. Validated before saving. |
+| Automatic runs | While the dashboard is running, the deal finder re-checks every supplier item **every 60 minutes** by itself. Deals that start passing get a **New** chip for a day, and the Deals page shows when the next run is. Change the interval or turn it off under Settings > Automatic runs. It only looks: nothing is bought or emailed. |
+| Settings | Business details, deal rules, costs, score weights, automatic runs, password. Validated before saving. |
 | Activity | Who added notes, contacted suppliers, approved deals, changed settings. |
-| Command line | `run`, `import-distributor`, `check`, `report`, `fees-check`, `doctor`, `serve`. |
+| Command line | `run`, `import-distributor`, `check`, `report`, `fees-check`, `doctor`, `serve`, `watch`. |
 
-173 automated tests pass, including three fee and margin examples worked out by hand (a $7.99 deodorant,
+186 automated tests pass, including three fee and margin examples worked out by hand (a $7.99 deodorant,
 a $19.99 detergent, a $14.99 toy at peak fees).
 
 ### 3. Accounts and keys to get, and where to paste them
@@ -85,8 +86,10 @@ any sample suppliers and deals left from an older version.
    December 19, after the estimated December 10 cutoff. Every toy is flagged, sales are estimated at
    off-season speed and the pessimistic case includes a 30% markdown. That is why almost no toy passes.
 4. **`DECISIONS.md`** lists every judgment call with a one-line reason.
-5. **The code is committed to git locally but not pushed.** Nothing has been sent to GitHub. To create a
-   private repository: `gh repo create amazon-arbitrage --private --source=. --push`.
+5. **Automatic runs need the dashboard running.** If you close `./run serve` or the Mac sleeps, nothing
+   runs until it is back. To keep it running from login, run `scripts/keep_running_mac.sh install` once
+   (`uninstall` removes it). With Keepa, hourly runs cost about 3 tokens per product code; Settings shows
+   whether your plan covers it.
 
 ---
 
@@ -94,7 +97,8 @@ any sample suppliers and deals left from an older version.
 
 ```bash
 ./run doctor                      # is everything set up?
-./run serve                       # dashboard at http://127.0.0.1:8000
+./run serve                       # dashboard at http://127.0.0.1:8000, looks for deals every hour
+./run watch                       # the hourly deal finder without the dashboard (servers)
 ./run run                         # analyse every imported price list, store the deals
 ./run check 012345678905 4.25     # one product: UPC or ASIN, and your cost
 ./run report                      # write deals.csv, categories.csv, summary.md to data/reports/
@@ -105,6 +109,9 @@ any sample suppliers and deals left from an older version.
 
 `./run` uses the virtualenv in `.venv`. If that folder is missing (new machine), run `./setup.sh` first.
 
+**On Windows** (PowerShell or Command Prompt), use `run.cmd` and `setup.cmd` instead: `.\setup.cmd` once,
+then `.\run.cmd serve`, `.\run.cmd doctor` and so on, with the same commands as above.
+
 ### Importing a supplier price list
 
 Easiest: open the supplier in the dashboard, upload the CSV or Excel file under "Price lists", then press
@@ -114,6 +121,31 @@ Each supplier has one saved column mapping in `config/mappings/<name>.yaml`. The
 mapping from the file's headers; `--save-mapping NAME` saves the guess so you can correct it. Copy
 `config/mappings/_template.yaml` to write one by hand. A row with a bad UPC or a missing cost is skipped
 and listed with its row number; it never stops the import.
+
+### Keepa data without the API (Keepa Pro website)
+
+No `KEEPA_API_KEY`? Use a Keepa Pro export instead (Keepa Pro's Product Viewer handles about 36,000 products a day):
+
+1. On a supplier's page, click **Codes for Keepa**. Big lists come in parts of 10,000.
+2. In Product Viewer, choose the **UPC / EAN / GTIN** tab, paste one part and press **Load List** (5,000 at a
+   time loads noticeably faster than 10,000). Export the table as CSV or Excel with all active columns. Keep these columns
+   visible: Buy Box current and 90 days avg., Sales Rank, Bought in past month, offer counts, ASIN, Product
+   Codes (UPC and EAN) and the package size and weight.
+3. Upload the file on **Settings > Keepa data uploaded by hand**, then press "Run the deal finder".
+
+Once any upload exists and there is no API key, the app uses the uploaded data. The
+newest upload wins for each product. Deals built on data older than 7 days get a "Keepa data N days old"
+flag. An API key, if one is added later, takes over.
+
+### Self-prep and bought per month
+
+- **Self-prep ROI.** Every deal also shows what it makes if we label and ship to Amazon ourselves, with no
+  prep-center fee: supplies $0.15 a unit, our time not counted. Change both on Settings.
+- **Self-prep winners tab.** It lists deals that fail with a prep center but pass when self-prepped.
+- **Pass/fail stays on prep-center costs.**
+- **"Price includes shipping to us"** on a supplier page (on for Qogita) sets freight from that supplier to $0.
+- **The deals page sorts by ROI by default.**
+- **Bought / month** (all sellers, from Keepa) can be sorted, and filtered under More filters.
 
 ### Watchlist
 
@@ -137,9 +169,16 @@ ROI = net_profit / landed_cost        margin = net_profit / sale_price
   seasonal goods bought for the season, a post-season markdown.
 - **Landed cost** is the cash that leaves before Amazon pays: product, sales tax, freight, prep, shipping to
   Amazon and the placement fee.
-- **Default filters**: at least $2.00 net profit, 30% ROI, 15% margin, and still profitable in the
-  pessimistic case. Listings are skipped when Amazon was in stock more than 30% of the last 90 days, when
-  there are more than 15 FBA offers, or when the price is more than 15% below its 90-day average.
+- **Filters**:
+  - There is no dollar minimum per unit; only the percentages count. Every deal still has to stay
+    profitable in the pessimistic case.
+  - Normal deals also need 25% ROI and a 12% margin.
+  - Fast sellers (1,000+ bought a month across all sellers, from Keepa) need only 20% ROI and a 10% margin.
+    Passing that way adds a "Passes on the fast-seller bar" note.
+  - All of these are on Settings. Margin and ROI are linked: a 15% margin alone blocks almost every deal under
+    about 26% ROI, so lowering one without the other changes little.
+- **Skips**: listings are skipped when Amazon was in stock more than 30% of the last 90 days, when there are
+  more than 15 FBA offers, or when the price is more than 15% below its 90-day average.
 - **Flags** warn without hiding the deal: hazmat, gated brand, fuzzy match, unclear pack size, seasonal
   timing, expiration dated, missing dimensions.
 - **Buy quantity**: my share of sales = monthly sales / (FBA offers + 1); 6 to 8 weeks of stock, in whole
@@ -155,24 +194,40 @@ ROI = net_profit / landed_cost        margin = net_profit / sale_price
 | `config/categories.yaml` | Categories: referral fee, returns reserve, seasonality, gating notes, toy holiday rules. |
 | `config/prep_centers.yaml` | Prep center pricing with source and date. |
 | `config/costs.yaml` | Our own assumptions: freight, lead times, reserves, default prep center. |
-| `config/rules.yaml` | Filters, flags, quantity rules, score weights. |
+| `config/rules.yaml` | Automatic-run interval, filters, flags, quantity rules, score weights. |
 | `config/suppliers_seed.yaml`, `config/brand_distributors.yaml` | Supplier database and the gated-brand lookup. |
 | `config/email_templates/` | The four email templates. |
 
 Nothing about fees or costs is hard-coded.
 
-### Optional daily run (off by default)
+### Automatic runs (every hour)
 
-Nothing is scheduled. To run the deal finder every morning on this computer, add one line with
-`crontab -e`:
+While `./run serve` is running, the deal finder runs by itself every 60 minutes (20 seconds after start if
+the last run is older than that). Each automatic run:
 
-```
-15 7 * * * "/Users/alichahbandar/Desktop/amazon arbitrage/scripts/daily_run.sh"
-```
+1. imports any price list saved in `pricelists/` as `NAME.csv` or `NAME.xlsx` that is new or changed, using
+   `config/mappings/NAME.yaml` (the supplier name comes from the mapping),
+2. re-checks every supplier item on Keepa and recalculates every deal,
+3. rewrites today's reports in `data/reports/`.
 
-It imports any price lists in `pricelists/` that have a mapping of the same name, runs the deal finder and
-writes the reports. It logs to `data/daily_run.log`. A GitHub Actions version is in
-`.github/workflows/daily-run.yml`; it only runs when started by hand until you uncomment its schedule.
+If an item cannot be looked up in a run (Keepa down or out of tokens), its deal keeps its last numbers and
+your review, with a **Not refreshed** warning, instead of disappearing. Saving a setting re-prices the deals
+from the market data already stored; it does not look anything up on Keepa again.
+
+Pressing "Run the deal finder" restarts the clock. Only one run happens at a time; if one is still going,
+the next waits. Deals that start passing are marked **New** for 24 hours, and "N new in the last day" on
+the Deals page filters to them.
+
+- **Interval or off:** Settings > Automatic runs (15 to 1440 minutes), or `schedule:` in `config/rules.yaml`.
+- **Keep it running:** `scripts/keep_running_mac.sh install` starts the dashboard at login and restarts it
+  if it stops (log in `data/dashboard.log`). A sleeping Mac runs nothing; for around-the-clock runs, host
+  it (`docs/DEPLOY.md`).
+- **Without the dashboard:** `./run watch`.
+- **Keepa tokens:** about 3 per product code per run. The smallest plan (about 20 tokens a minute) covers
+  roughly 400 codes at once an hour. With more, runs wait for tokens and take longer; they do not fail.
+
+`scripts/daily_run.sh` (cron) and `.github/workflows/daily-run.yml` still work if you prefer a fixed daily
+run instead.
 
 ### Tests
 
@@ -198,11 +253,12 @@ arb/
   keepa_decode.py  Keepa time and price decoding            market.py  listing snapshot
   scoring.py       filters, flags, quantity, score          pipeline.py  the run
   planner.py       order planner              reports.py    category comparison, exports
+  scheduler.py     automatic runs (every hour by default)
   sources/         keepa, mock (sample data), spapi, distributor importer, watchlist, feeds
   outreach/        email templates, click-to-send mailer
   web/             dashboard (FastAPI, Jinja, HTMX)
   cli.py           the ./run commands
 config/            every fee, cost and rule
 docs/              SOURCES.md, DEPLOY.md, SPAPI_SETUP.md
-tests/             173 tests
+tests/             186 tests
 ```

@@ -17,19 +17,6 @@ def data_dir() -> Path:
     return path
 
 
-def keepa_exports_dir() -> Path:
-    """Where Keepa Product Viewer exports are kept. Every export here is market data for a run."""
-    path = uploads_dir() / "keepa"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
-
-
-def keepa_export_files() -> list[Path]:
-    """Keepa exports, oldest first (a newer export overrides an older one for the same listing)."""
-    files = [p for p in keepa_exports_dir().glob("*.xlsx") if not p.name.startswith("~$")]
-    return sorted(files, key=lambda p: (p.stat().st_mtime, p.name))
-
-
 def uploads_dir() -> Path:
     path = data_dir() / "uploads"
     path.mkdir(parents=True, exist_ok=True)

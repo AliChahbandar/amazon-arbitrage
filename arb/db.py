@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from typing import Any, Iterator
 
 import yaml
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from .auth import hash_password
@@ -25,9 +25,20 @@ def get_engine(url: str | None = None):
     if url not in _engines:
         kwargs: dict[str, Any] = {}
         if url.startswith("sqlite"):
-            kwargs["connect_args"] = {"check_same_thread": False}
-        _engines[url] = create_engine(url, **kwargs)
+            # wait up to 30 s for a lock instead of failing: the dashboard and an automatic run share the file
+            kwargs["connect_args"] = {"check_same_thread": False, "timeout": 30}
+        engine = create_engine(url, **kwargs)
+        if url.startswith("sqlite") and ":memory:" not in url and url != "sqlite://":
+            event.listen(engine, "connect", _sqlite_wal)
+        _engines[url] = engine
     return _engines[url]
+
+
+def _sqlite_wal(dbapi_connection, _record) -> None:
+    """Write-ahead logging: pages keep loading while a run writes its results."""
+    cursor = dbapi_connection.cursor()
+    cursor.execute("PRAGMA journal_mode=WAL")
+    cursor.close()
 
 
 def get_sessionmaker(url: str | None = None) -> sessionmaker[Session]:
@@ -132,7 +143,7 @@ def seed_suppliers(session: Session) -> int:
     path = config_dir() / "suppliers_seed.yaml"
     if not path.exists():
         return 0
-    data = yaml.safe_load(path.read_text()) or {}
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     added = 0
     for entry in data.get("suppliers", []):
         slug = entry.get("slug") or slugify(entry["name"])
@@ -179,6 +190,12 @@ def get_or_create_supplier(session: Session, name: str, *, is_sample: bool = Fal
 ADDED_COLUMNS = [
     ("outreach_emails", "deal_id", "INTEGER"),
     ("outreach_emails", "deal_title", "VARCHAR(400) DEFAULT ''"),
+    ("runs", "new_pass", "INTEGER DEFAULT 0"),
+    ("deals", "passing_since", "DATETIME"),
+    ("deals", "self_prep_profit", "FLOAT DEFAULT 0"),
+    ("deals", "self_prep_roi_pct", "FLOAT DEFAULT 0"),
+    ("deals", "self_prep_pass", "BOOLEAN DEFAULT 0"),
+    ("suppliers", "price_includes_shipping", "BOOLEAN DEFAULT 0"),
 ]
 
 

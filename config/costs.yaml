@@ -26,7 +26,7 @@ lead_time:
   amazon_checkin_days: 5          # receiving at the fulfillment center; slower during peak
 
 sales_tax:
-  has_resale_certificate: false   # we have no resale certificate yet, so we pay sales tax on purchases
+  has_resale_certificate: true    # Florida Annual Resale Certificate on file (2026-12), so purchases for resale are tax-free
   # When false, the prep center's state sales tax is added to the unit cost (0% in DE, MT, NH, OR).
 
 reserves:
@@ -40,6 +40,12 @@ scenario:
   default_months_to_sell: 1.75    # about 7.5 weeks, used when a quantity has not been chosen yet
   pessimistic_time_multiplier: 2.0
   min_storage_months: 0.5         # never charge less than half a month of storage per unit
+
+self_prep:                        # "If we prep it" column: we label and pack ourselves and ship straight to Amazon
+  supplies_per_unit: 0.15         # FNSKU labels, bags if needed, boxes, tape (estimate)
+  labor_per_unit: 0.00            # our own time; 0 = not counted
+  sales_tax_pct: 7.5              # Riverview, Hillsborough County FL (6% + 1.5%); only used while has_resale_certificate is false
+  location: Ourselves
 
 fbm:                              # fulfilled-by-merchant comparison column
   shipping_per_lb: 1.10
