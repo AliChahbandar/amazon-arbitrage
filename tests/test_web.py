@@ -209,6 +209,41 @@ def test_supplier_crm_flow_and_draft_is_not_sent(signed_in):
         assert [n.username for n in supplier.notes_log] == ["ali"]
 
 
+def test_changes_are_saved_before_the_redirect_is_sent(signed_in):
+    """A browser follows a redirect at once, so a form's changes must be in the database before the response goes
+    out. Otherwise "Draft email" lands on "That draft no longer exists"."""
+    from fastapi.testclient import TestClient
+    from sqlalchemy import func, select
+
+    from arb.db import session_scope
+    from arb.models import OutreachEmail, Supplier
+    from arb.web.app import app
+
+    def drafts() -> int:
+        with session_scope() as session:
+            return session.scalar(select(func.count(OutreachEmail.id)))
+
+    seen: dict[str, int] = {}
+
+    async def probe(scope, receive, send):
+        async def watch(message):
+            if message["type"] == "http.response.start" and scope.get("method") == "POST":
+                seen["drafts_when_response_starts"] = drafts()
+            await send(message)
+
+        await app(scope, receive, watch)
+
+    with session_scope() as session:
+        supplier_id = session.scalars(select(Supplier).where(Supplier.kind != "watchlist")).first().id
+    csrf = token(signed_in, "/suppliers")
+    before = drafts()
+    browser = TestClient(probe, cookies=signed_in.cookies)
+    response = browser.post(f"/suppliers/{supplier_id}/emails", data={"template_key": "follow_up", "csrf_token": csrf},
+                            follow_redirects=False)
+    assert response.status_code == 303 and response.headers["location"].startswith("/emails/")
+    assert seen["drafts_when_response_starts"] == before + 1
+
+
 def test_settings_validation_rejects_bad_weights(signed_in, session_dirs):
     before = (session_dirs["config"] / "rules.yaml").read_text()
     csrf = token(signed_in, "/settings")
@@ -249,6 +284,45 @@ def test_automatic_runs_settings(signed_in, session_dirs):
         rules.write_text(before)
         from arb.config import clear_config_cache
 
+        clear_config_cache()
+
+
+def test_a_settings_change_recalculates_without_new_lookups(signed_in, session_dirs, monkeypatch):
+    """Saving a cost re-prices the stored deals from their saved market data. It must not look every item up again:
+    with a Keepa key that spends tokens on every save and can keep the page waiting for minutes."""
+    from sqlalchemy import select
+
+    from arb import pipeline
+    from arb.config import clear_config_cache, load_config
+    from arb.db import session_scope
+    from arb.models import Deal
+    from arb.web.app import COST_FIELDS, _value
+
+    def no_lookups():
+        raise AssertionError("a settings change must not look items up again")
+
+    def cost_form(**changes):
+        costs_now = load_config(reload=True).costs
+        form = {dotted: ("1" if _value(costs_now, dotted) else "") if kind == "bool" else str(_value(costs_now, dotted))
+                for dotted, _, kind, _ in COST_FIELDS}
+        return {**form, **changes, "csrf_token": token(signed_in, "/settings")}
+
+    costs = session_dirs["config"] / "costs.yaml"
+    before = costs.read_text()
+    original = cost_form()
+    with session_scope() as session:
+        deal = session.scalars(select(Deal).where(Deal.status == "pass")).first()
+        deal_id, freight = deal.id, deal.econ["base"]["freight_to_prep"]
+    monkeypatch.setattr(pipeline, "get_market_source", no_lookups)
+    try:
+        response = signed_in.post("/settings/costs", data=cost_form(**{"freight.supplier_to_prep_per_lb": "5"}))
+        assert "Deals were recalculated" in response.text
+        with session_scope() as session:
+            assert session.get(Deal, deal_id).econ["base"]["freight_to_prep"] > freight
+    finally:
+        monkeypatch.undo()
+        signed_in.post("/settings/costs", data={**original, "csrf_token": token(signed_in, "/settings")})
+        costs.write_text(before)
         clear_config_cache()
 
 

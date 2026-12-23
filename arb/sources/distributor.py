@@ -87,13 +87,13 @@ def load_mapping(name_or_path: str | Path) -> ColumnMapping:
         path = mappings_dir() / f"{name_or_path}.yaml"
     if not path.exists():
         raise FileNotFoundError(f"No column mapping named '{name_or_path}' in {mappings_dir()}")
-    return ColumnMapping.model_validate(yaml.safe_load(path.read_text()) or {})
+    return ColumnMapping.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")) or {})
 
 
 def save_mapping(name: str, mapping: ColumnMapping) -> Path:
     mappings_dir().mkdir(parents=True, exist_ok=True)
     path = mappings_dir() / f"{re.sub(r'[^a-z0-9_]+', '_', name.lower()).strip('_')}.yaml"
-    path.write_text(yaml.safe_dump(mapping.model_dump(), sort_keys=False))
+    path.write_text(yaml.safe_dump(mapping.model_dump(), sort_keys=False, allow_unicode=True), encoding="utf-8")
     return path
 
 

@@ -1,0 +1,4 @@
+# Shell scripts keep LF endings and Windows batch files keep CRLF, whichever computer checks the repo out.
+*.sh  text eol=lf
+run   text eol=lf
+*.cmd text eol=crlf

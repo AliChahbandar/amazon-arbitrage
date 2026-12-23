@@ -127,3 +127,15 @@ conservative option (higher costs, stricter filters). Dated 2026-11-26.
 | 78 | Settings shows the Keepa tokens a run costs (about 3 per product code) against the smallest plan (about 28,800 a day). At once an hour that plan covers about 400 product codes; beyond that, runs wait for tokens and get slower rather than fail. | Hourly runs are the main Keepa cost; you should see it before it bites. |
 | 79 | Dashboard times are shown in this computer's time zone (they are stored in UTC). | "Next run at 01:08" has to match your clock. |
 | 80 | `scripts/keep_running_mac.sh install` keeps the dashboard running at login through a LaunchAgent. Not installed for you. | Automatic runs only happen while the dashboard runs; installing a login item on your Mac is your call. |
+
+## Review pass on Windows (2026-11-30)
+
+| # | Decision | Reason |
+|---|---|---|
+| 81 | The dashboard's database session commits before the response is sent (`Depends(db, scope="function")`); FastAPI 0.121 or newer is required. | Since FastAPI 0.121 the default commits after the response, so the browser followed "Draft email" or "Add supplier" redirects before the save and landed on "no longer exists". |
+| 82 | A deal whose supplier line is still on a price list but could not be looked up in a run (Keepa down, out of tokens) is kept with its last numbers, its review and a "Not refreshed" warning. Only deals whose supplier line is gone are removed. | Before, one failed Keepa call deleted every affected deal with the approvals and notes on it. |
+| 83 | Saving a setting re-prices the stored deals from the market data saved with them (`pipeline.rescore_deals`) instead of a full run. Prices, offers and sales update at the next real run. | A full run on every save spent Keepa tokens and could keep the page waiting for minutes while tokens refilled. |
+| 84 | Every text file is read and written as UTF-8; report CSVs carry a byte-order mark. | Windows otherwise uses its own code page: a "★" in an Amazon title stopped the reports, and a curly apostrophe saved by Notepad in an email template went out garbled. The mark makes Excel open the CSVs as UTF-8. |
+| 85 | `run.cmd` and `setup.cmd` do on Windows what `./run` and `./setup.sh` do on a Mac. `.gitattributes` keeps shell scripts LF and batch files CRLF. The CLI's hints name the right one. | The project moved to a Windows computer, where `./run` cannot start. |
+| 86 | Sample price lists are written only when one is missing. | They are committed; rewriting the spreadsheet on every first run left a modified file in git. |
+| 87 | An email recorded as "sent by hand" cannot also be sent from the app. | It could have gone to the supplier twice. |

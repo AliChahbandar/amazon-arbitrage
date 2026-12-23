@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import os
 import secrets
 import sys
 from pathlib import Path
@@ -16,6 +17,12 @@ app = typer.Typer(add_completion=False, no_args_is_help=True, help="Amazon arbit
 def _setup_logging(verbose: bool = False) -> None:
     logging.basicConfig(level=logging.DEBUG if verbose else logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     logging.getLogger("httpx").setLevel(logging.WARNING)
+
+
+def run_hint(command: str, *, windows: bool | None = None) -> str:
+    """How to type a command here: `run.cmd serve` on Windows, `./run serve` on a Mac or Linux."""
+    windows = os.name == "nt" if windows is None else windows
+    return f"{'run.cmd' if windows else './run'} {command}"
 
 
 def _money(value: float) -> str:
@@ -62,7 +69,7 @@ def run(
             typer.echo(f"{'net/unit':>9} {'margin':>7} {'ROI':>6} {'pessim.':>8} {'score':>6}  product")
             for d in deals:
                 typer.echo(f"{_money(d.net_profit):>9} {d.margin_pct:>6.0f}% {d.roi_pct:>5.0f}% {_money(d.pess_profit):>8} {d.score:>6.0f}  {d.title[:62]}")
-    typer.echo("\nOpen the dashboard with:  ./run serve")
+    typer.echo(f"\nOpen the dashboard with:  {run_hint('serve')}")
 
 
 @app.command("import-distributor")
@@ -101,7 +108,7 @@ def import_distributor(
         typer.echo(f"Imported {record.rows_imported} of {record.rows_total} rows for {sup.name}; {record.rows_skipped} skipped.")
         for error in result.errors[:15]:
             typer.secho(f"  row {error.row}: {error.reason}", fg=typer.colors.YELLOW)
-    typer.echo("Now run:  ./run run")
+    typer.echo(f"Now run:  {run_hint('run')}")
 
 
 @app.command()
@@ -230,7 +237,7 @@ def doctor():
     line((ROOT / ".env").exists() or None, ".env file present" if (ROOT / ".env").exists() else ".env missing: copy .env.example to .env")
     line(True if not env.mock_mode else None, "Keepa key set: live data" if not env.mock_mode else "No KEEPA_API_KEY: running in MOCK MODE on sample data")
     line(True if env.spapi_enabled else None, "SP-API enabled" if env.spapi_enabled else "SP-API off (fine until the seller account is live)")
-    line(bool(env.session_secret) or None, "SESSION_SECRET set" if env.session_secret else "SESSION_SECRET missing: `./run serve` will create one in .env")
+    line(bool(env.session_secret) or None, "SESSION_SECRET set" if env.session_secret else f"SESSION_SECRET missing: `{run_hint('serve')}` will create one in .env")
     line(bool(env.user1_name and env.user1_password) or None, f"Login account 1: {env.user1_name or 'not set'}")
     line(bool(env.user2_name and env.user2_password) or None, f"Login account 2: {env.user2_name or 'not set'}")
     line(True if env.smtp_configured else None, "SMTP configured: emails can be sent on click" if env.smtp_configured else "SMTP not set: emails can be drafted and copied, not sent")
@@ -254,7 +261,7 @@ def doctor():
     from .fees import audit_fees
 
     pending = [r for r in audit_fees(cfg.fees) if r["stale"] or not r["verified_against_amazon"]]
-    line(None if pending else True, f"{len(pending)} fee blocks not yet verified against Amazon (run `./run fees-check`)" if pending else "All fee blocks verified")
+    line(None if pending else True, f"{len(pending)} fee blocks not yet verified against Amazon (run `{run_hint('fees-check')}`)" if pending else "All fee blocks verified")
     typer.echo("\nAll required checks passed." if ok else "\nSomething required is broken (see XX above).")
     raise typer.Exit(0 if ok else 1)
 
@@ -266,10 +273,10 @@ def ensure_env_file() -> list[str]:
     env_path, example = ROOT / ".env", ROOT / ".env.example"
     messages: list[str] = []
     if not env_path.exists():
-        text = example.read_text() if example.exists() else ""
-        env_path.write_text(text)
+        text = example.read_text(encoding="utf-8") if example.exists() else ""
+        env_path.write_text(text, encoding="utf-8")
         messages.append("Created .env from .env.example")
-    text = env_path.read_text()
+    text = env_path.read_text(encoding="utf-8")
     changed = False
 
     def fill(key: str, value: str) -> None:
@@ -293,7 +300,7 @@ def ensure_env_file() -> list[str]:
     fill("USER2_NAME", "partner")
     fill("USER2_PASSWORD", secrets.token_urlsafe(12))
     if changed:
-        env_path.write_text(text)
+        env_path.write_text(text, encoding="utf-8")
         env_path.chmod(0o600)
     return messages
 

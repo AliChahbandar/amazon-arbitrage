@@ -75,3 +75,16 @@ Not verified, stated plainly:
 - `scripts/keep_running_mac.sh install` keeps the dashboard running from login (not installed).
 - 186 tests pass. Checked on the running dashboard: the first automatic run started 20 seconds after
   launch (85 deals, 16 pass), and the next was shown due an hour later.
+
+## Update (2026-11-30): review pass, now on Windows
+
+- Set up and run on Windows 10 (Python 3.12, current package versions: FastAPI 0.165, pandas 3.0, keepa 1.6).
+- Fixed: email drafts and new suppliers opened on "no longer exists" (save happened after the redirect).
+- Fixed: a failed Keepa lookup deleted deals and their reviews; they are now kept and marked "Not refreshed".
+- Fixed: saving a setting ran a full Keepa lookup; it now re-prices from stored data.
+- Fixed: Windows text encoding (reports, email templates, config), sample file rewritten on first run,
+  "sent by hand" emails sendable again, unused redirect helper removed, Docker now mounts `pricelists/`.
+- Added `run.cmd` / `setup.cmd` for Windows.
+- 196 tests pass. Every dashboard page and action exercised against the running server.
+- Checked the Keepa adapter's calls against the installed `keepa` 1.6 package source (signatures, raw
+  responses, token status). Still not run against the live API: no key yet.

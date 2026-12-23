@@ -76,9 +76,13 @@ def misses_season(category: dict[str, Any], today: dt.date, arrival: dt.date) ->
 
 
 def analyze(item: ItemInput, product: dict[str, Any], cfg: Config, today: dt.date | None = None) -> DealResult:
-    """Full analysis of one supplier item against one Amazon listing."""
+    """Full analysis of one supplier item against one Amazon listing (a raw Keepa product)."""
+    return analyze_market(item, from_keepa(product, cfg), cfg, today)
+
+
+def analyze_market(item: ItemInput, market: MarketData, cfg: Config, today: dt.date | None = None) -> DealResult:
+    """Full analysis of one supplier item against already-decoded market data."""
     today = today or dt.date.today()
-    market = from_keepa(product, cfg)
     if not market.price_avg90 or market.price_avg90 <= 0:
         raise ValueError(f"no price history for {market.asin or item.code}")
 
@@ -301,20 +305,22 @@ def run_pipeline(
             deal = Deal(supplier_id=key[0], code=key[1])
             session.add(deal)
             existing[key] = deal
+        new_pass += _track_passing(deal, result, now)
         if result.status == "pass":
-            if deal.status != "pass" or deal.passing_since is None:
-                deal.passing_since = now
-                new_pass += 1
             passing.append(deal)
-        else:
-            deal.passing_since = None
         _apply(deal, result, run.id)
 
     _apply_spapi(session, [deal for deal in passing if deal.status == "pass"], errors)
 
-    # deals whose supplier line disappeared or is no longer found are removed
+    # A deal whose supplier line is gone is removed. One whose line is still there but could not be looked up this
+    # time (Keepa down, out of tokens, a bad answer) keeps its last numbers and the team's review, with a warning.
+    on_price_lists = {(supplier.id, item.code) for item, supplier in rows}
     for key, deal in existing.items():
-        if key not in results and deal.id is not None:
+        if key in results or deal.id is None:
+            continue
+        if key in on_price_lists:
+            _mark_stale(deal)
+        else:
             session.delete(deal)
 
     session.flush()
@@ -329,6 +335,67 @@ def run_pipeline(
     log.info("Run %s: %s items, %s deals, %s pass (%s new), %s not found, %s errors",
              run.id, run.items_total, run.deals_total, run.deals_pass, new_pass, not_found, len(errors))
     return run
+
+
+def _track_passing(deal: Deal, result: DealResult, now: dt.datetime) -> bool:
+    """Keep `passing_since` current. Returns True when the deal starts passing now. Call before `_apply`."""
+    if result.status != "pass":
+        deal.passing_since = None
+        return False
+    if deal.status != "pass" or deal.passing_since is None:
+        deal.passing_since = now
+        return True
+    return False
+
+
+def rescore_deals(session: Session, cfg: Config | None = None, *, today: dt.date | None = None) -> int:
+    """Re-price every stored deal from the market data saved with it, after a settings change.
+
+    Nothing is looked up: a Keepa run spends tokens and can wait minutes for them, which saving a setting must not
+    do. Prices, offers and sales stay as of the last run; costs, fees, filters and scores follow the new settings.
+    Returns how many deals were recalculated.
+    """
+    cfg = cfg or load_config()
+    today = today or dt.date.today()
+    rows = session.execute(select(SupplierItem, Supplier).join(Supplier, SupplierItem.supplier_id == Supplier.id)).all()
+    lines = {(supplier.id, item.code): (item, supplier) for item, supplier in rows}
+    now = utcnow()
+    done = 0
+    for deal in session.scalars(select(Deal)).all():
+        line = lines.get((deal.supplier_id, deal.code))
+        if line is None or not deal.market:
+            continue
+        item, supplier = line
+        try:
+            market = MarketData.model_validate(deal.market)
+            result = analyze_market(_item_input(item, supplier, deal.is_sample), market, cfg, today)
+        except Exception as exc:  # one bad deal never stops the rest
+            log.warning("Could not recalculate %s from %s: %s", deal.code, deal.supplier_name, exc)
+            continue
+        # what the last real run added on top of the analysis stays until the next real run
+        official = {k: v for k, v in (deal.econ or {}).items() if k in ("official_fees", "restriction")}
+        stale = [f for f in (deal.flags or []) if f.get("key") == "stale"]
+        gated = [f for f in (deal.flags or []) if f.get("key") == "gated_for_us"]
+        _track_passing(deal, result, now)
+        _apply(deal, result, deal.run_id)
+        deal.econ = {**deal.econ, **official}
+        deal.flags = [*stale, *deal.flags, *gated]
+        done += 1
+    return done
+
+
+def _mark_stale(deal: Deal) -> None:
+    """Warn that a deal was not refreshed by the last run. Put first, so the deals table shows it."""
+    flags = list(deal.flags or [])
+    if any(f.get("key") == "stale" for f in flags):
+        return
+    since = (deal.updated_at or utcnow()).replace(tzinfo=dt.timezone.utc).astimezone()
+    flags.insert(0, Flag(
+        key="stale", label="Not refreshed", level="warn",
+        detail=f"The last run could not look this item up, so these numbers are from {since:%b %d %H:%M}. "
+               "Check the run's problems on the Activity page.",
+    ).model_dump())
+    deal.flags = flags
 
 
 def _apply_spapi(session: Session, deals: list[Deal], errors: list[str]) -> None:
@@ -374,7 +441,10 @@ def ensure_sample_data(session: Session) -> bool:
     from .sources.watchlist import import_watchlist
 
     directory = data_dir() / "sample"
-    mock_data.write_sample_files(directory)
+    price_lists = {key: directory / f"{key}_pricelist.{'xlsx' if key == 'great_lakes_toys' else 'csv'}"
+                   for key in mock_data.SUPPLIERS}
+    if not all(path.exists() for path in [*price_lists.values(), directory / "watchlist.csv"]):
+        mock_data.write_sample_files(directory)   # the files ship with the code; only write them when one is missing
     category_map = {
         "northeast_hba": "health_beauty,household", "great_lakes_toys": "toys",
         "pacific_home": "kitchen_home,household", "heartland_grocery_pet": "grocery,pet",
@@ -382,8 +452,7 @@ def ensure_sample_data(session: Session) -> bool:
     for key, name in mock_data.SUPPLIERS.items():
         supplier = get_or_create_supplier(session, name, is_sample=True, categories=category_map[key])
         supplier.notes = "SAMPLE supplier for mock mode. Not a real company."
-        suffix = "xlsx" if key == "great_lakes_toys" else "csv"
-        path: Path = directory / f"{key}_pricelist.{suffix}"
+        path: Path = price_lists[key]
         import_price_list(session, supplier, path, load_mapping(f"sample_{key}"), username="sample-data",
                           mapping_name=f"sample_{key}", keep_copy=False)
     import_watchlist(session, directory / "watchlist.csv", is_sample=True)

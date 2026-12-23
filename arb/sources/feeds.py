@@ -34,7 +34,7 @@ def load_feeds() -> list[dict[str, Any]]:
     path = config_dir() / "feeds.yaml"
     if not path.exists():
         return []
-    data = yaml.safe_load(path.read_text()) or {}
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     return [feed for feed in data.get("feeds", []) or [] if feed.get("enabled")]
 
 

@@ -126,7 +126,7 @@ def write_reports(session: Session, cfg: Config, directory: Path | None = None) 
 
     rows = deal_rows(session)
     paths["deals"] = directory / f"deals_{stamp}.csv"
-    with paths["deals"].open("w", newline="") as fh:
+    with paths["deals"].open("w", newline="", encoding="utf-8-sig") as fh:   # BOM: Excel reads it as UTF-8
         fields = list(rows[0].keys()) if rows else DEAL_COLUMNS
         writer = csv.DictWriter(fh, fieldnames=fields)
         writer.writeheader()
@@ -134,7 +134,7 @@ def write_reports(session: Session, cfg: Config, directory: Path | None = None) 
 
     cats = category_comparison(session, cfg)
     paths["categories"] = directory / f"categories_{stamp}.csv"
-    with paths["categories"].open("w", newline="") as fh:
+    with paths["categories"].open("w", newline="", encoding="utf-8-sig") as fh:
         fields = list(CategoryRow.model_fields.keys())
         writer = csv.DictWriter(fh, fieldnames=fields)
         writer.writeheader()
@@ -167,5 +167,5 @@ def write_reports(session: Session, cfg: Config, directory: Path | None = None) 
         lines.append(f"| {c.rank} | {c.label} | {c.deals_pass}/{c.deals_found} | {c.avg_margin_pct:.0f}% | "
                      f"{c.avg_roi_pct:.0f}% | {c.avg_weeks_to_sell:.1f} | {c.gating_difficulty} |")
     paths["summary"] = directory / f"summary_{stamp}.md"
-    paths["summary"].write_text("\n".join(lines) + "\n")
+    paths["summary"].write_text("\n".join(lines) + "\n", encoding="utf-8")
     return paths

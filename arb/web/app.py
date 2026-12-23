@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 from starlette.middleware.sessions import SessionMiddleware
 
 from ..auth import LoginThrottle, hash_password, new_token, verify_password
@@ -35,7 +36,7 @@ from ..models import (
 )
 from ..outreach import mailer
 from ..outreach import templates as email_templates
-from ..pipeline import ensure_sample_data, quick_check, run_pipeline, run_slot
+from ..pipeline import ensure_sample_data, quick_check, rescore_deals, run_pipeline, run_slot
 from ..scheduler import scheduler
 from ..sources.keepa_source import estimate_tokens
 from ..planner import candidate_from_deal, plan_order
@@ -244,6 +245,11 @@ def db() -> Session:
         session.close()
 
 
+# scope="function": commit before the response is sent. With the default ("request") FastAPI commits after the
+# response, so the browser can follow a redirect before the change is saved and land on "no longer exists".
+DB = Depends(db, scope="function")
+
+
 def current_user(request: Request) -> str:
     user = request.session.get("user")
     if not user:
@@ -297,12 +303,12 @@ def page(request: Request, name: str, session: Session, **context: Any) -> HTMLR
 
 
 def recalculate(session: Session, user: str, cfg=None) -> bool:
-    """Re-run the deal finder after a settings change. Returns False when a run is already in progress;
-    that run, or the next one, picks the change up."""
+    """Re-price the stored deals after a settings change, from the market data saved with them (no Keepa calls).
+    Returns False when a run is already in progress; that run, or the next one, picks the change up."""
     with run_slot() as acquired:
         if not acquired:
             return False
-        run_pipeline(session, cfg or load_config(reload=True), username=user)
+        rescore_deals(session, cfg or load_config(reload=True))
         session.commit()
         return True
 
@@ -313,13 +319,6 @@ NEW_DEAL_HOURS = 24
 
 def new_deal_cutoff() -> dt.datetime:
     return utcnow() - dt.timedelta(hours=NEW_DEAL_HOURS)
-
-
-def back(request: Request, default: str) -> RedirectResponse:
-    target = request.headers.get("referer") or default
-    if not target.startswith(str(request.base_url)) and not target.startswith("/"):
-        target = default
-    return RedirectResponse(target, status_code=303)
 
 
 @app.exception_handler(HTTPException)
@@ -358,7 +357,7 @@ def login_form(request: Request):
 
 
 @app.post("/login", response_class=HTMLResponse, **POST)
-def login(request: Request, username: str = Form(""), password: str = Form(""), session: Session = Depends(db)):
+def login(request: Request, username: str = Form(""), password: str = Form(""), session: Session = DB):
     username = username.strip().lower()
     key = f"{username}|{request.client.host if request.client else ''}"
     error = None
@@ -452,7 +451,7 @@ def filtered_deals(session: Session, cfg, params) -> tuple[list[Deal], dict[str,
 
 
 @app.get("/", response_class=HTMLResponse)
-def deals_page(request: Request, session: Session = Depends(db)):
+def deals_page(request: Request, session: Session = DB):
     cfg = load_config()
     deals, state = filtered_deals(session, cfg, request.query_params)
     shown = deals[:300]
@@ -500,12 +499,12 @@ def deal_detail_response(request: Request, session: Session, deal: Deal, **extra
 
 
 @app.get("/deals/{deal_id}/detail", response_class=HTMLResponse)
-def deal_detail(request: Request, deal_id: int, session: Session = Depends(db)):
+def deal_detail(request: Request, deal_id: int, session: Session = DB):
     return deal_detail_response(request, session, _deal(session, deal_id))
 
 
 @app.post("/deals/{deal_id}/emails", **POST)
-def deal_email_create(request: Request, deal_id: int, template_key: str = Form(...), session: Session = Depends(db),
+def deal_email_create(request: Request, deal_id: int, template_key: str = Form(...), session: Session = DB,
                       user: str = Depends(current_user)):
     """Draft (never send) an email to this deal's supplier, filled in with the item."""
     deal = _deal(session, deal_id)
@@ -529,7 +528,7 @@ def deal_email_create(request: Request, deal_id: int, template_key: str = Form(.
 
 
 @app.post("/deals/{deal_id}/supplier-note", response_class=HTMLResponse, **POST)
-def deal_supplier_note(request: Request, deal_id: int, body: str = Form(""), session: Session = Depends(db),
+def deal_supplier_note(request: Request, deal_id: int, body: str = Form(""), session: Session = DB,
                        user: str = Depends(current_user)):
     deal = _deal(session, deal_id)
     supplier = session.get(Supplier, deal.supplier_id)
@@ -544,7 +543,7 @@ def deal_supplier_note(request: Request, deal_id: int, body: str = Form(""), ses
 
 @app.post("/deals/{deal_id}/review", response_class=HTMLResponse, **POST)
 def deal_review(request: Request, deal_id: int, decision: str = Form(...), note: str = Form(""),
-                session: Session = Depends(db), user: str = Depends(current_user)):
+                session: Session = DB, user: str = Depends(current_user)):
     deal = _deal(session, deal_id)
     if decision not in {"approved", "rejected", "watching", "new"}:
         raise HTTPException(400, "Unknown decision.")
@@ -558,7 +557,7 @@ def deal_review(request: Request, deal_id: int, decision: str = Form(...), note:
 
 
 @app.post("/run", **POST)
-def run_now(request: Request, session: Session = Depends(db), user: str = Depends(current_user)):
+def run_now(request: Request, session: Session = DB, user: str = Depends(current_user)):
     cfg = load_config()
     with run_slot() as acquired:
         if not acquired:
@@ -603,14 +602,14 @@ def deal_view(result) -> SimpleNamespace:
 
 
 @app.get("/check", response_class=HTMLResponse)
-def check_page(request: Request, session: Session = Depends(db)):
+def check_page(request: Request, session: Session = DB):
     examples = [(d.code, d.unit_cost, d.title) for d in session.scalars(select(Deal).order_by(Deal.score.desc()).limit(3)).all()]
     return page(request, "check.html", session, result=None, form={}, examples=examples)
 
 
 @app.post("/check", response_class=HTMLResponse, **POST)
 def check_run(request: Request, code: str = Form(""), cost: str = Form(""), case_pack: str = Form("1"),
-              moq: str = Form("1"), session: Session = Depends(db)):
+              moq: str = Form("1"), session: Session = DB):
     form = {"code": code.strip(), "cost": cost.strip(), "case_pack": case_pack.strip(), "moq": moq.strip()}
     error, result = None, None
     try:
@@ -642,7 +641,7 @@ def check_run(request: Request, code: str = Form(""), cost: str = Form(""), case
 
 # ------------------------------------------------------------------ categories
 @app.get("/categories", response_class=HTMLResponse)
-def categories_page(request: Request, session: Session = Depends(db)):
+def categories_page(request: Request, session: Session = DB):
     cfg = load_config()
     rows = category_comparison(session, cfg)
     return page(request, "categories.html", session, rows=rows, max_potential=max((r.monthly_profit_potential for r in rows), default=0) or 1)
@@ -650,7 +649,7 @@ def categories_page(request: Request, session: Session = Depends(db)):
 
 # ------------------------------------------------------------------ prep centers
 @app.get("/prep-centers", response_class=HTMLResponse)
-def prep_page(request: Request, session: Session = Depends(db)):
+def prep_page(request: Request, session: Session = DB):
     cfg = load_config()
     rows = compare_prep_centers(cfg)
     with_bag = {r.center_key: r for r in compare_prep_centers(cfg, needs_polybag=True)}
@@ -663,7 +662,7 @@ def prep_page(request: Request, session: Session = Depends(db)):
 
 
 @app.post("/prep-centers/default", **POST)
-def prep_default(request: Request, center: str = Form(...), session: Session = Depends(db), user: str = Depends(current_user)):
+def prep_default(request: Request, center: str = Form(...), session: Session = DB, user: str = Depends(current_user)):
     try:
         save_costs({"default_prep_center": center})
         cfg = load_config(reload=True)
@@ -677,7 +676,7 @@ def prep_default(request: Request, center: str = Form(...), session: Session = D
 
 @app.post("/prep-centers/assumptions", **POST)
 def prep_assumptions(request: Request, assumed_monthly_units: str = Form(...), customer_type: str = Form("wholesale"),
-                     session: Session = Depends(db), user: str = Depends(current_user)):
+                     session: Session = DB, user: str = Depends(current_user)):
     try:
         save_costs({"prep.assumed_monthly_units": int(float(assumed_monthly_units)), "prep.customer_type": customer_type})
         done = recalculate(session, user)
@@ -690,7 +689,7 @@ def prep_assumptions(request: Request, assumed_monthly_units: str = Form(...), c
 
 # ------------------------------------------------------------------ order planner
 @app.get("/planner", response_class=HTMLResponse)
-def planner_page(request: Request, session: Session = Depends(db)):
+def planner_page(request: Request, session: Session = DB):
     cfg = load_config()
     amount_raw = (request.query_params.get("amount") or "").strip()
     plan, error = None, None
@@ -713,7 +712,7 @@ def planner_page(request: Request, session: Session = Depends(db)):
 
 # ------------------------------------------------------------------ suppliers + outreach CRM
 @app.get("/suppliers", response_class=HTMLResponse)
-def suppliers_page(request: Request, session: Session = Depends(db)):
+def suppliers_page(request: Request, session: Session = DB):
     params = request.query_params
     category, status, sole, q = params.get("category", ""), params.get("status", ""), params.get("sole", ""), (params.get("q") or "").lower()
     suppliers = [s for s in session.scalars(select(Supplier).order_by(Supplier.name)).all() if s.kind != "watchlist"]
@@ -747,7 +746,7 @@ def suppliers_page(request: Request, session: Session = Depends(db)):
 
 @app.post("/suppliers", **POST)
 def supplier_create(request: Request, name: str = Form(...), website: str = Form(""), categories: list[str] = Form([]),
-                    email: str = Form(""), notes: str = Form(""), session: Session = Depends(db), user: str = Depends(current_user)):
+                    email: str = Form(""), notes: str = Form(""), session: Session = DB, user: str = Depends(current_user)):
     name = name.strip()
     if not name:
         flash(request, "Give the supplier a name.", "bad")
@@ -773,7 +772,7 @@ def _supplier(session: Session, supplier_id: int) -> Supplier:
 
 
 @app.get("/suppliers/{supplier_id}", response_class=HTMLResponse)
-def supplier_page(request: Request, supplier_id: int, session: Session = Depends(db)):
+def supplier_page(request: Request, supplier_id: int, session: Session = DB):
     supplier = _supplier(session, supplier_id)
     items = session.scalar(select(func.count(SupplierItem.id)).where(SupplierItem.supplier_id == supplier.id))
     deals = session.scalars(select(Deal).where(Deal.supplier_id == supplier.id).order_by(Deal.net_profit.desc()).limit(8)).all()
@@ -791,7 +790,7 @@ def supplier_page(request: Request, supplier_id: int, session: Session = Depends
 def supplier_update(request: Request, supplier_id: int, status: str = Form(...), follow_up_date: str = Form(""),
                     email: str = Form(""), phone: str = Form(""), website: str = Form(""), moq_note: str = Form(""),
                     amazon_policy: str = Form("unknown"), sole_prop_ok: str = Form("unknown"), notes: str = Form(""),
-                    do_not_contact: str = Form(""), session: Session = Depends(db), user: str = Depends(current_user)):
+                    do_not_contact: str = Form(""), session: Session = DB, user: str = Depends(current_user)):
     supplier = _supplier(session, supplier_id)
     if status not in SUPPLIER_STATUSES:
         raise HTTPException(400, "Unknown status.")
@@ -818,7 +817,7 @@ def supplier_update(request: Request, supplier_id: int, status: str = Form(...),
 
 
 @app.post("/suppliers/{supplier_id}/notes", **POST)
-def supplier_note(request: Request, supplier_id: int, body: str = Form(""), session: Session = Depends(db),
+def supplier_note(request: Request, supplier_id: int, body: str = Form(""), session: Session = DB,
                   user: str = Depends(current_user)):
     supplier = _supplier(session, supplier_id)
     if body.strip():
@@ -829,7 +828,7 @@ def supplier_note(request: Request, supplier_id: int, body: str = Form(""), sess
 
 @app.post("/suppliers/{supplier_id}/pricelist", **POST)
 async def supplier_pricelist(request: Request, supplier_id: int, file: UploadFile = File(...), mapping: str = Form(""),
-                             session: Session = Depends(db), user: str = Depends(current_user)):
+                             session: Session = DB, user: str = Depends(current_user)):
     supplier = _supplier(session, supplier_id)
     filename = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(file.filename or "pricelist").name)[-120:]
     if Path(filename).suffix.lower() not in {".csv", ".xlsx", ".xlsm", ".tsv", ".txt"}:
@@ -861,7 +860,7 @@ async def supplier_pricelist(request: Request, supplier_id: int, file: UploadFil
 
 
 @app.get("/brands", response_class=HTMLResponse)
-def brand_lookup(request: Request, brand: str = "", session: Session = Depends(db)):
+def brand_lookup(request: Request, brand: str = "", session: Session = DB):
     suppliers = {s.name: s for s in session.scalars(select(Supplier)).all()}
     return templates.TemplateResponse(request, "_brands.html", {
         "request": request, "brands": email_templates.find_brand(brand) if brand.strip() else [], "query": brand,
@@ -872,7 +871,7 @@ def brand_lookup(request: Request, brand: str = "", session: Session = Depends(d
 # ------------------------------------------------------------------ email drafts (send only on click)
 @app.post("/suppliers/{supplier_id}/emails", **POST)
 def email_create(request: Request, supplier_id: int, template_key: str = Form(...), brand: str = Form(""),
-                 session: Session = Depends(db), user: str = Depends(current_user)):
+                 session: Session = DB, user: str = Depends(current_user)):
     supplier = _supplier(session, supplier_id)
     try:
         subject, body = email_templates.draft(template_key, get_business(session), supplier, load_config(), brand=brand)
@@ -894,7 +893,7 @@ def _email(session: Session, email_id: int) -> OutreachEmail:
 
 
 @app.get("/emails/{email_id}", response_class=HTMLResponse)
-def email_page(request: Request, email_id: int, session: Session = Depends(db)):
+def email_page(request: Request, email_id: int, session: Session = DB):
     email = _email(session, email_id)
     supplier = _supplier(session, email.supplier_id)
     cfg = load_config()
@@ -906,7 +905,7 @@ def email_page(request: Request, email_id: int, session: Session = Depends(db)):
 
 @app.post("/emails/{email_id}/save", **POST)
 def email_save(request: Request, email_id: int, to_email: str = Form(""), subject: str = Form(""), body: str = Form(""),
-               session: Session = Depends(db), user: str = Depends(current_user)):
+               session: Session = DB, user: str = Depends(current_user)):
     email = _email(session, email_id)
     if email.status in ("sent", "marked_sent"):
         flash(request, "This email was already sent and can no longer be edited.", "warn")
@@ -919,7 +918,7 @@ def email_save(request: Request, email_id: int, to_email: str = Form(""), subjec
 
 
 @app.post("/emails/{email_id}/send", **POST)
-def email_send(request: Request, email_id: int, session: Session = Depends(db), user: str = Depends(current_user)):
+def email_send(request: Request, email_id: int, session: Session = DB, user: str = Depends(current_user)):
     """The only place an email leaves the system: a logged-in person clicked Send on this one draft."""
     email = _email(session, email_id)
     try:
@@ -932,7 +931,7 @@ def email_send(request: Request, email_id: int, session: Session = Depends(db), 
 
 
 @app.post("/emails/{email_id}/mark-sent", **POST)
-def email_mark_sent(request: Request, email_id: int, session: Session = Depends(db), user: str = Depends(current_user)):
+def email_mark_sent(request: Request, email_id: int, session: Session = DB, user: str = Depends(current_user)):
     email = _email(session, email_id)
     if email.status in ("sent", "marked_sent"):
         flash(request, "Already recorded as sent.", "warn")
@@ -943,7 +942,7 @@ def email_mark_sent(request: Request, email_id: int, session: Session = Depends(
 
 
 @app.post("/emails/{email_id}/delete", **POST)
-def email_delete(request: Request, email_id: int, session: Session = Depends(db), user: str = Depends(current_user)):
+def email_delete(request: Request, email_id: int, session: Session = DB, user: str = Depends(current_user)):
     email = _email(session, email_id)
     supplier_id = email.supplier_id
     if email.status in ("sent", "marked_sent"):
@@ -1013,7 +1012,7 @@ def _parse_fields(form, fields: list[tuple[str, str, str, str]]) -> tuple[dict[s
 
 
 @app.get("/settings", response_class=HTMLResponse)
-def settings_page(request: Request, session: Session = Depends(db)):
+def settings_page(request: Request, session: Session = DB):
     cfg = load_config()
     env = get_env()
     try:
@@ -1046,7 +1045,7 @@ def keepa_load(session: Session, cfg) -> dict[str, Any]:
 
 
 @app.post("/settings/schedule", **POST)
-async def settings_schedule(request: Request, session: Session = Depends(db), user: str = Depends(current_user)):
+async def settings_schedule(request: Request, session: Session = DB, user: str = Depends(current_user)):
     form = await request.form()
     enabled = form.get("enabled") == "1"
     try:
@@ -1068,7 +1067,7 @@ async def settings_schedule(request: Request, session: Session = Depends(db), us
 
 
 @app.post("/settings/business", **POST)
-async def settings_business(request: Request, session: Session = Depends(db), user: str = Depends(current_user)):
+async def settings_business(request: Request, session: Session = DB, user: str = Depends(current_user)):
     form = await request.form()
     profile = {key: str(form.get(key, "")).strip()[:600] for key in BUSINESS_DEFAULTS}
     set_setting(session, "business", profile, user)
@@ -1078,7 +1077,7 @@ async def settings_business(request: Request, session: Session = Depends(db), us
 
 
 @app.post("/settings/rules", **POST)
-async def settings_rules(request: Request, session: Session = Depends(db), user: str = Depends(current_user)):
+async def settings_rules(request: Request, session: Session = DB, user: str = Depends(current_user)):
     form = await request.form()
     updates, errors = _parse_fields(form, RULE_FIELDS)
     weights = {}
@@ -1090,7 +1089,7 @@ async def settings_rules(request: Request, session: Session = Depends(db), user:
     if not errors:
         try:
             save_rules({**updates, **weights})
-            done = recalculate(session, user)
+            done = await run_in_threadpool(recalculate, session, user)   # keep the page responsive for the other user
             log_activity(session, user, "settings_rules", "settings")
             flash(request, "Rules saved. " + ("Deals were recalculated." if done else BUSY_NOTE))
         except ConfigError as exc:
@@ -1101,13 +1100,13 @@ async def settings_rules(request: Request, session: Session = Depends(db), user:
 
 
 @app.post("/settings/costs", **POST)
-async def settings_costs(request: Request, session: Session = Depends(db), user: str = Depends(current_user)):
+async def settings_costs(request: Request, session: Session = DB, user: str = Depends(current_user)):
     form = await request.form()
     updates, errors = _parse_fields(form, COST_FIELDS)
     if not errors:
         try:
             save_costs(updates)
-            done = recalculate(session, user)
+            done = await run_in_threadpool(recalculate, session, user)   # keep the page responsive for the other user
             log_activity(session, user, "settings_costs", "settings")
             flash(request, "Costs saved. " + ("Deals were recalculated." if done else BUSY_NOTE))
         except ConfigError as exc:
@@ -1119,7 +1118,7 @@ async def settings_costs(request: Request, session: Session = Depends(db), user:
 
 @app.post("/settings/password", **POST)
 def settings_password(request: Request, current: str = Form(""), new: str = Form(""), confirm: str = Form(""),
-                      session: Session = Depends(db), user: str = Depends(current_user)):
+                      session: Session = DB, user: str = Depends(current_user)):
     account = session.scalar(select(User).where(User.username == user))
     if account is None or not verify_password(current, account.password_hash):
         flash(request, "Your current password is not right.", "bad")
@@ -1152,7 +1151,7 @@ CHECKLIST = [
 
 
 @app.get("/getting-started", response_class=HTMLResponse)
-def getting_started(request: Request, session: Session = Depends(db)):
+def getting_started(request: Request, session: Session = DB):
     done = get_setting(session, "checklist", {}) or {}
     cfg = load_config()
     sole_ok = session.scalars(select(Supplier).where(Supplier.sole_prop_ok.in_(["yes", "likely"]), Supplier.is_sample.is_(False)).order_by(Supplier.name)).all()
@@ -1161,7 +1160,7 @@ def getting_started(request: Request, session: Session = Depends(db)):
 
 
 @app.post("/getting-started/toggle", **POST)
-def checklist_toggle(request: Request, item: str = Form(...), session: Session = Depends(db), user: str = Depends(current_user)):
+def checklist_toggle(request: Request, item: str = Form(...), session: Session = DB, user: str = Depends(current_user)):
     if item not in {key for key, _ in CHECKLIST}:
         raise HTTPException(400, "Unknown checklist item.")
     done = dict(get_setting(session, "checklist", {}) or {})
@@ -1175,7 +1174,7 @@ def checklist_toggle(request: Request, item: str = Form(...), session: Session =
 
 
 @app.get("/activity", response_class=HTMLResponse)
-def activity_page(request: Request, session: Session = Depends(db)):
+def activity_page(request: Request, session: Session = DB):
     rows = session.scalars(select(Activity).order_by(Activity.created_at.desc()).limit(200)).all()
     runs = session.scalars(select(Run).order_by(Run.id.desc()).limit(10)).all()
     return page(request, "activity.html", session, rows=rows, runs=runs)

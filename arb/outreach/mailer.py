@@ -65,7 +65,7 @@ def send_problems(session: Session, email: OutreachEmail, supplier: Supplier, en
         problems.append("The recipient address is missing or invalid.")
     if not (email.subject or "").strip() or not (email.body or "").strip():
         problems.append("Subject and message must not be empty.")
-    if email.status == "sent":
+    if email.status in ("sent", "marked_sent"):
         problems.append("This email was already sent.")
     limit = rate_limit_problem(session, cfg)
     if limit:

@@ -10,6 +10,7 @@ services:
     volumes:
       - ./data:/data          # database, uploads, reports (back this folder up)
       - ./config:/app/config  # rules and costs edited from the Settings page
+      - ./pricelists:/app/pricelists  # price lists dropped here are imported before each automatic run
     expose:
       - "8000"
 

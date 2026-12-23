@@ -106,6 +106,9 @@ removes the sample suppliers and deals by itself.
 
 `./run` uses the virtualenv in `.venv`. If that folder is missing (new machine), run `./setup.sh` first.
 
+**On Windows** (PowerShell or Command Prompt), use `run.cmd` and `setup.cmd` instead: `.\setup.cmd` once,
+then `.\run.cmd serve`, `.\run.cmd doctor` and so on, with the same commands as above.
+
 ### Importing a supplier price list
 
 Easiest: open the supplier in the dashboard, upload the CSV or Excel file under "Price lists", then press
@@ -171,6 +174,10 @@ the last run is older than that). Each automatic run:
    `config/mappings/NAME.yaml` (the supplier name comes from the mapping),
 2. re-checks every supplier item on Keepa and recalculates every deal,
 3. rewrites today's reports in `data/reports/`.
+
+If an item cannot be looked up in a run (Keepa down or out of tokens), its deal keeps its last numbers and
+your review, with a **Not refreshed** warning, instead of disappearing. Saving a setting re-prices the deals
+from the market data already stored; it does not look anything up on Keepa again.
 
 Pressing "Run the deal finder" restarts the clock. Only one run happens at a time; if one is still going,
 the next waits. Deals that start passing are marked **New** for 24 hours, and "N new in the last day" on

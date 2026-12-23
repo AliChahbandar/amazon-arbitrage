@@ -1,0 +1,16 @@
+# Qogita catalog export (emailed Excel link, "Download catalog" on qogita.com).
+supplier: Qogita
+sheet: Catalog
+header_row: 4        # rows 0-3 are a title block; headers are on spreadsheet row 5
+columns:
+  upc: GTIN
+  asin: null
+  title: Name
+  brand: Brand
+  case_pack: null
+  case_cost: null
+  unit_cost: "$ Lowest Price inc. shipping"   # per item, lowest offer, shipping to the US included
+  moq: Unit                                   # items you must buy at a time for that offer
+  pack_qty: null
+moq_unit: units
+notes: "Price is the cheapest offer incl. shipping. Qogita also has a per-supplier minimum order value (export filtered to MOV <= $500). Delivery 10 business days to 4 weeks; most offers are pre-orders."

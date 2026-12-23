@@ -143,7 +143,7 @@ def seed_suppliers(session: Session) -> int:
     path = config_dir() / "suppliers_seed.yaml"
     if not path.exists():
         return 0
-    data = yaml.safe_load(path.read_text()) or {}
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     added = 0
     for entry in data.get("suppliers", []):
         slug = entry.get("slug") or slugify(entry["name"])

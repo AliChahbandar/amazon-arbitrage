@@ -165,6 +165,26 @@ def test_an_email_cannot_be_sent_twice(db_session, cfg, draft):
     assert "already sent" in blocked(db_session, cfg, email)
 
 
+def test_an_email_recorded_as_sent_by_hand_cannot_be_sent_again(db_session, cfg, draft):
+    email, _ = draft
+    mailer.mark_sent_manually(db_session, email.id, "ali", cfg)
+    assert "already sent" in blocked(db_session, cfg, email)
+
+
+def test_templates_are_read_as_utf8(cfg, session_dirs, tmp_path, monkeypatch):
+    """Notepad saves UTF-8. Read with the Windows default instead, "We’re" would go out as "Weâ€™re"."""
+    import shutil
+
+    config = tmp_path / "config"
+    shutil.copytree(session_dirs["config"], config)
+    template = config / "email_templates" / "follow_up.txt"
+    text = template.read_text(encoding="utf-8")
+    template.write_text(text.replace("\n", "\nWe’re still interested.\n", 1), encoding="utf-8")
+    monkeypatch.setenv("ARB_CONFIG_DIR", str(config))
+    _, body = T.draft("follow_up", BUSINESS, supplier(), cfg)
+    assert "We’re still interested." in body
+
+
 def test_rate_limits(db_session, cfg, draft):
     email, s = draft
     now = utcnow()

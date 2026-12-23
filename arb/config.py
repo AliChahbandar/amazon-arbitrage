@@ -211,7 +211,7 @@ class ConfigError(Exception):
 def _read(path: Path) -> dict[str, Any]:
     if not path.exists():
         raise ConfigError(f"Missing config file: {path}")
-    with path.open() as fh:
+    with path.open(encoding="utf-8") as fh:
         data = yaml.safe_load(fh) or {}
     if not isinstance(data, dict):
         raise ConfigError(f"{path.name} must be a YAML mapping")
@@ -282,7 +282,7 @@ def update_yaml(filename: str, updates: dict[str, Any], model: type[BaseModel], 
     rt.preserve_quotes = True
     rt.width = 4096  # never re-wrap long lines
     rt.indent(mapping=2, sequence=4, offset=2)
-    with path.open() as fh:
+    with path.open(encoding="utf-8") as fh:
         doc = rt.load(fh)
     for dotted, value in updates.items():
         _set_path(doc, dotted, value)
@@ -294,7 +294,7 @@ def update_yaml(filename: str, updates: dict[str, Any], model: type[BaseModel], 
         messages = "; ".join(f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors())
         raise ConfigError(messages) from exc
     tmp = path.with_suffix(".yaml.tmp")
-    with tmp.open("w") as fh:
+    with tmp.open("w", encoding="utf-8") as fh:
         rt.dump(doc, fh)
     tmp.replace(path)
     clear_config_cache()
