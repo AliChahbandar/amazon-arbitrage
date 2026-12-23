@@ -1080,10 +1080,13 @@ def email_delete(request: Request, email_id: int, session: Session = DB, user: s
 
 # ------------------------------------------------------------------ settings
 RULE_FIELDS: list[tuple[str, str, str, str]] = [
-    ("thresholds.min_net_profit", "Minimum net profit per unit ($)", "float", "A deal must clear this after every cost."),
+    ("thresholds.min_net_profit", "Minimum net profit per unit ($)", "float", "A deal must clear this after every cost. 0 = only the percentages count."),
     ("thresholds.min_roi_pct", "Minimum ROI (%)", "float", "Net profit divided by landed cost."),
     ("thresholds.min_margin_pct", "Minimum net margin (%)", "float", "Net profit divided by sale price."),
     ("thresholds.require_pessimistic_profit", "Must still profit in the pessimistic case", "bool", "90-day low price, twice the time to sell, seasonal markdown."),
+    ("thresholds.fast_seller_monthly_sold", "Fast sellers: bought per month at least", "int", "All sellers together, from Keepa. These products only need the lower ROI and margin below. 0 turns this off."),
+    ("thresholds.fast_seller_min_roi_pct", "Fast sellers: minimum ROI (%)", "float", "Never stricter than the normal minimum."),
+    ("thresholds.fast_seller_min_margin_pct", "Fast sellers: minimum net margin (%)", "float", ""),
     ("skip_rules.max_amazon_instock_pct_90d", "Skip if Amazon was in stock more than (% of 90 days)", "float", ""),
     ("skip_rules.max_fba_offers", "Skip if more FBA offers than", "int", ""),
     ("skip_rules.max_price_drop_pct_90d", "Skip if price dropped more than (% vs 90-day average)", "float", ""),

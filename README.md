@@ -165,9 +165,16 @@ ROI = net_profit / landed_cost        margin = net_profit / sale_price
   seasonal goods bought for the season, a post-season markdown.
 - **Landed cost** is the cash that leaves before Amazon pays: product, sales tax, freight, prep, shipping to
   Amazon and the placement fee.
-- **Default filters**: at least $2.00 net profit, 30% ROI, 15% margin, and still profitable in the
-  pessimistic case. Listings are skipped when Amazon was in stock more than 30% of the last 90 days, when
-  there are more than 15 FBA offers, or when the price is more than 15% below its 90-day average.
+- **Filters**:
+  - There is no dollar minimum per unit; only the percentages count. Every deal still has to stay
+    profitable in the pessimistic case.
+  - Normal deals also need 25% ROI and a 12% margin.
+  - Fast sellers (1,000+ bought a month across all sellers, from Keepa) need only 20% ROI and a 10% margin.
+    Passing that way adds a "Passes on the fast-seller bar" note.
+  - All of these are on Settings. Margin and ROI are linked: a 15% margin alone blocks almost every deal under
+    about 26% ROI, so lowering one without the other changes little.
+- **Skips**: listings are skipped when Amazon was in stock more than 30% of the last 90 days, when there are
+  more than 15 FBA offers, or when the price is more than 15% below its 90-day average.
 - **Flags** warn without hiding the deal: hazmat, gated brand, fuzzy match, unclear pack size, seasonal
   timing, expiration dated, missing dimensions.
 - **Buy quantity**: my share of sales = monthly sales / (FBA offers + 1); 6 to 8 weeks of stock, in whole

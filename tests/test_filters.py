@@ -165,3 +165,75 @@ def test_score_weights_and_range(cfg):
     assert good == pytest.approx(sum(parts.values()), abs=0.2)
     crowded, _ = score_deal(market(fba_offers=15), econ_for(cfg, m), plan, cfg.rules)
     assert crowded < good
+
+
+# ---- fast sellers: a lower ROI and margin bar for products that sell very often ----
+
+def bars(cfg, **thresholds):
+    """Rules with ROI 25% / margin 12%, and 20% / 10% for 1,000+ bought a month, unless overridden."""
+    values = dict(min_roi_pct=25.0, min_margin_pct=12.0, fast_seller_monthly_sold=1000,
+                  fast_seller_min_roi_pct=20.0, fast_seller_min_margin_pct=10.0)
+    values.update(thresholds)
+    return cfg.rules.model_copy(update={"thresholds": cfg.rules.thresholds.model_copy(update=values)})
+
+
+def test_the_fast_seller_bar_is_off_unless_set(cfg):
+    assert cfg.rules.thresholds.fast_seller_monthly_sold == 0          # existing setups keep one bar
+
+
+def test_a_fast_seller_passes_at_the_lower_bar(cfg):
+    m = market(monthly_sold=1350)
+    econ = econ_for(cfg, m, unit_cost=11.0)
+    assert 20 < econ.base.roi_pct < 25 and 10 < econ.base.margin_pct < 12      # between the two bars
+    assert evaluate(m, econ, bars(cfg)) == ("pass", [])
+
+
+@pytest.mark.parametrize("sold", [999, None])
+def test_a_slower_or_unknown_seller_needs_the_normal_bar(cfg, sold):
+    m = market(monthly_sold=sold)
+    econ = econ_for(cfg, m, unit_cost=11.0)
+    status, reasons = evaluate(m, econ, bars(cfg))
+    assert status == "fail"
+    assert f"ROI {econ.base.roi_pct:.1f}% is under 25%." in reasons
+    assert f"Net margin {econ.base.margin_pct:.1f}% is under 12%." in reasons
+
+
+def test_the_fast_seller_cutoff_is_inclusive(cfg):
+    m = market(monthly_sold=1000)
+    assert evaluate(m, econ_for(cfg, m, unit_cost=11.0), bars(cfg))[0] == "pass"
+
+
+def test_a_fast_seller_under_the_lower_bar_says_which_bar(cfg):
+    m = market(monthly_sold=1350)
+    econ = econ_for(cfg, m, unit_cost=11.6)
+    status, reasons = evaluate(m, econ, bars(cfg))
+    assert status == "fail"
+    assert f"ROI {econ.base.roi_pct:.1f}% is under 20% (the bar for 1,000+ bought a month)." in reasons
+    assert f"Net margin {econ.base.margin_pct:.1f}% is under 10% (the bar for 1,000+ bought a month)." in reasons
+
+
+def test_the_fast_seller_bar_is_never_stricter(cfg):
+    m = market(monthly_sold=1350)
+    econ = econ_for(cfg, m, unit_cost=11.0)
+    loose = bars(cfg, min_roi_pct=20.0, min_margin_pct=10.0, fast_seller_min_roi_pct=40.0, fast_seller_min_margin_pct=30.0)
+    assert evaluate(m, econ, loose) == ("pass", [])
+
+
+def test_self_prep_uses_the_same_fast_seller_bar(cfg):
+    from arb.scoring import self_prep_passes
+
+    fast, slow = market(monthly_sold=1350), market(monthly_sold=900)
+    econ = econ_for(cfg, fast, unit_cost=11.4)
+    assert 20 < econ.self_prep.roi_pct < 25 and econ.base.roi_pct < 20
+    assert self_prep_passes("fail", econ, bars(cfg), fast) is True
+    assert self_prep_passes("fail", econ, bars(cfg), slow) is False
+
+
+def test_passing_on_the_fast_seller_bar_is_flagged(cfg):
+    from arb.scoring import fast_seller_flag
+
+    m = market(monthly_sold=1350)
+    flag = fast_seller_flag(m, econ_for(cfg, m, unit_cost=11.0), bars(cfg))
+    assert flag.key == "fast_seller_bar" and flag.level == "info"
+    assert "1,350 bought a month" in flag.detail
+    assert fast_seller_flag(m, econ_for(cfg, m, unit_cost=9.0), bars(cfg)) is None          # clears the normal bar anyway

@@ -251,6 +251,8 @@ def test_settings_validation_rejects_bad_weights(signed_in, session_dirs):
             "skip_rules.max_amazon_instock_pct_90d": "30", "skip_rules.max_fba_offers": "15", "skip_rules.max_price_drop_pct_90d": "15",
             "buy_quantity.weeks_of_stock_min": "6", "buy_quantity.weeks_of_stock_max": "8", "spend_filter.max_min_order_cost": "3000",
             "planner.max_weeks_of_stock": "26", "planner.concentration_warning_pct": "50", "keepa_upload.max_age_days": "7",
+            "thresholds.fast_seller_monthly_sold": "0", "thresholds.fast_seller_min_roi_pct": "20",
+            "thresholds.fast_seller_min_margin_pct": "10",
             "weight_margin": "90", "weight_roi": "30",
             "weight_velocity": "15", "weight_competition": "12.5", "weight_stability": "12.5", "csrf_token": csrf}
     response = signed_in.post("/settings/rules", data=form)
@@ -442,6 +444,31 @@ def test_codes_for_keepa_download_and_shipping_checkbox(signed_in):
     signed_in.post(f"/suppliers/{supplier_id}/update", data=form)
     with session_scope() as session:
         assert session.get(Supplier, supplier_id).price_includes_shipping is True
+
+
+def test_fast_seller_bar_on_the_settings_page(signed_in, session_dirs):
+    from arb.config import clear_config_cache, load_config
+    from arb.web.app import RULE_FIELDS, _value
+
+    rules = session_dirs["config"] / "rules.yaml"
+    before = rules.read_text()
+    page = signed_in.get("/settings").text
+    assert "Fast sellers: bought per month at least" in page and "Fast sellers: minimum ROI (%)" in page
+    current = load_config(reload=True).rules
+    form = {dotted: ("1" if _value(current, dotted) else "") if kind == "bool" else str(_value(current, dotted))
+            for dotted, _, kind, _ in RULE_FIELDS}
+    form.update({f"weight_{k}": str(getattr(current.scoring.weights, k)) for k in ("margin", "roi", "velocity", "competition", "stability")})
+    form.update({"thresholds.min_roi_pct": "25", "thresholds.min_margin_pct": "12", "thresholds.fast_seller_monthly_sold": "1,000",
+                 "thresholds.fast_seller_min_roi_pct": "20", "thresholds.fast_seller_min_margin_pct": "10",
+                 "csrf_token": token(signed_in, "/settings")})
+    try:
+        assert "Rules saved" in signed_in.post("/settings/rules", data=form).text
+        t = load_config(reload=True).rules.thresholds
+        assert (t.min_roi_pct, t.min_margin_pct, t.fast_seller_monthly_sold, t.fast_seller_min_roi_pct, t.fast_seller_min_margin_pct) \
+            == (25, 12, 1000, 20, 10)
+    finally:
+        rules.write_text(before)
+        clear_config_cache()
 
 
 def test_codes_for_keepa_split_into_parts():

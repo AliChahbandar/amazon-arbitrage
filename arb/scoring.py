@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime as dt
 import math
 import re
+from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Any
 
@@ -216,6 +217,34 @@ def build_flags(
     return flags
 
 
+@dataclass(frozen=True)
+class Bar:
+    """The ROI and margin a listing has to clear. Fast sellers get a lower bar, never a higher one."""
+    min_roi_pct: float
+    min_margin_pct: float
+    fast: bool = False
+    note: str = ""
+
+
+def bar_for(market: MarketData, rules: Rules) -> Bar:
+    t = rules.thresholds
+    cutoff = t.fast_seller_monthly_sold
+    if cutoff and market.monthly_sold is not None and market.monthly_sold >= cutoff:
+        return Bar(min(t.min_roi_pct, t.fast_seller_min_roi_pct), min(t.min_margin_pct, t.fast_seller_min_margin_pct),
+                   fast=True, note=f" (the bar for {cutoff:,}+ bought a month)")
+    return Bar(t.min_roi_pct, t.min_margin_pct)
+
+
+def fast_seller_flag(market: MarketData, econ: DealEconomics, rules: Rules) -> Flag | None:
+    """Marks a deal that only clears the bar because it sells very often."""
+    bar, t, base = bar_for(market, rules), rules.thresholds, econ.base
+    if not bar.fast or (base.roi_pct >= t.min_roi_pct and base.margin_pct >= t.min_margin_pct):
+        return None
+    return Flag(key="fast_seller_bar", label="Passes on the fast-seller bar", level="info",
+                detail=f"{market.monthly_sold:,} bought a month, so it needs {bar.min_roi_pct:g}% ROI and "
+                       f"{bar.min_margin_pct:g}% margin instead of {t.min_roi_pct:g}% and {t.min_margin_pct:g}%.")
+
+
 def evaluate(market: MarketData, econ: DealEconomics, rules: Rules) -> tuple[str, list[str]]:
     """Return (status, reasons). 'skip' = a hard rule about the listing; 'fail' = the money does not work."""
     skip: list[str] = []
@@ -231,26 +260,28 @@ def evaluate(market: MarketData, econ: DealEconomics, rules: Rules) -> tuple[str
 
     fail: list[str] = []
     t = rules.thresholds
+    bar = bar_for(market, rules)
     base = econ.base
     if base.net_profit < t.min_net_profit:
         shown = f"-${abs(base.net_profit):.2f}" if base.net_profit < 0 else f"${base.net_profit:.2f}"
         fail.append(f"Net profit {shown} is under ${t.min_net_profit:.2f} per unit.")
-    if base.roi_pct < t.min_roi_pct:
-        fail.append(f"ROI {base.roi_pct:.1f}% is under {t.min_roi_pct:g}%.")
-    if base.margin_pct < t.min_margin_pct:
-        fail.append(f"Net margin {base.margin_pct:.1f}% is under {t.min_margin_pct:g}%.")
+    if base.roi_pct < bar.min_roi_pct:
+        fail.append(f"ROI {base.roi_pct:.1f}% is under {bar.min_roi_pct:g}%{bar.note}.")
+    if base.margin_pct < bar.min_margin_pct:
+        fail.append(f"Net margin {base.margin_pct:.1f}% is under {bar.min_margin_pct:g}%{bar.note}.")
     if t.require_pessimistic_profit and econ.pessimistic.net_profit <= 0:
         fail.append(f"Loses ${abs(econ.pessimistic.net_profit):.2f} per unit in the pessimistic case.")
     return ("fail", fail) if fail else ("pass", [])
 
 
-def self_prep_passes(status: str, econ: DealEconomics, rules: Rules) -> bool:
-    """Would the money work if we prepped it ourselves? Listing rules (skip) still apply."""
+def self_prep_passes(status: str, econ: DealEconomics, rules: Rules, market: MarketData) -> bool:
+    """Would the money work if we prepped it ourselves? Listing rules (skip) and the fast-seller bar still apply."""
     s = econ.self_prep
     if status == "skip" or s is None:
         return False
     t = rules.thresholds
-    if s.net_profit < t.min_net_profit or s.roi_pct < t.min_roi_pct or s.margin_pct < t.min_margin_pct:
+    bar = bar_for(market, rules)
+    if s.net_profit < t.min_net_profit or s.roi_pct < bar.min_roi_pct or s.margin_pct < bar.min_margin_pct:
         return False
     if t.require_pessimistic_profit:
         # same sale price and fees as the pessimistic case; only the prep, freight-in and tax lines differ

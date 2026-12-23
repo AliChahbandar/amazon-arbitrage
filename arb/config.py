@@ -22,6 +22,10 @@ class Thresholds(BaseModel):
     min_roi_pct: float = Field(30.0, ge=0, le=1000)
     min_margin_pct: float = Field(15.0, ge=0, le=100)
     require_pessimistic_profit: bool = True
+    # Products bought this often a month (all sellers, from Keepa) only need the lower bar below. 0 = off.
+    fast_seller_monthly_sold: int = Field(0, ge=0, le=10_000_000)
+    fast_seller_min_roi_pct: float = Field(20.0, ge=0, le=1000)
+    fast_seller_min_margin_pct: float = Field(10.0, ge=0, le=100)
 
 
 class SkipRules(BaseModel):

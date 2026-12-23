@@ -22,7 +22,10 @@ def test_live_config_loads_and_is_complete():
         assert category["referral"]["tiers"] and "returns_reserve_pct" in category
     assert cfg.categories["toys"]["returns_reserve_pct"] == 4.0 and cfg.costs.reserves.returns_reserve_pct_default == 2.0
     assert cfg.categories["toys"]["holiday_rules"]["fbm_requirements"]
-    assert cfg.rules.thresholds.min_net_profit == 2.0 and cfg.rules.thresholds.min_roi_pct == 30
+    t = cfg.rules.thresholds
+    assert (t.min_net_profit, t.min_roi_pct, t.min_margin_pct) == (0, 25, 12)
+    assert (t.fast_seller_monthly_sold, t.fast_seller_min_roi_pct, t.fast_seller_min_margin_pct) == (1000, 20, 10)
+    assert cfg.costs.sales_tax.has_resale_certificate is True
     assert cfg.rules.skip_rules.max_fba_offers == 15 and cfg.rules.spend_filter.enabled is False
 
 

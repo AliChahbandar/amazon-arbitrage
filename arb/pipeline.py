@@ -30,7 +30,8 @@ from .models import Deal, Run, Supplier, SupplierItem, utcnow
 from .paths import data_dir
 from .packsize import PackResolution, pack_adjusted_unit_cost, resolve_pack
 from .scoring import (
-    Flag, QuantityPlan, build_flags, evaluate, my_share_of_sales, score_deal, self_prep_passes, suggest_quantity,
+    Flag, QuantityPlan, build_flags, evaluate, fast_seller_flag, my_share_of_sales, score_deal, self_prep_passes,
+    suggest_quantity,
 )
 from .settings import get_env
 from .sources.base import MarketSource, get_market_source
@@ -124,12 +125,14 @@ def analyze_market(item: ItemInput, market: MarketData, cfg: Config, today: dt.d
         market, pack, econ, plan, cfg, supplier_title=item.title, supplier_brand=item.brand, today=today, arrival=arrival,
     )
     status, reasons = evaluate(market, econ, cfg.rules)
+    if status == "pass" and (fast := fast_seller_flag(market, econ, cfg.rules)):
+        flags.append(fast)
     score, parts = score_deal(market, econ, plan, cfg.rules)
     return DealResult(
         item=item, market=market, pack=pack, econ=econ, plan=plan, flags=flags, status=status, reasons=reasons,
         score=score, score_parts=parts, unit_cost=unit_cost,
         min_order_cost=round(plan.min_order_units * econ.base.landed_cost, 2), arrival=arrival,
-        effective_monthly_sold=monthly, self_prep_pass=self_prep_passes(status, econ, cfg.rules),
+        effective_monthly_sold=monthly, self_prep_pass=self_prep_passes(status, econ, cfg.rules, market),
     )
 
 
