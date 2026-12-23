@@ -26,7 +26,7 @@ lead_time:
   amazon_checkin_days: 5          # receiving at the fulfillment center; slower during peak
 
 sales_tax:
-  has_resale_certificate: false   # we have no resale certificate yet, so we pay sales tax on purchases
+  has_resale_certificate: true    # Florida Annual Resale Certificate on file (2026-12), so purchases for resale are tax-free
   # When false, the prep center's state sales tax is added to the unit cost (0% in DE, MT, NH, OR).
 
 reserves:
