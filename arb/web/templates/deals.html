@@ -94,6 +94,9 @@
         </div>
         <div class="deal-meta">
           {{ d.supplier_name }}, {{ d.unit_cost|money }}
+          {% set supplier_page = sup.product_link(d.code) if sup else '' %}
+          {% if supplier_page %}<a href="{{ supplier_page }}" target="_blank" rel="noopener noreferrer">Open on {{ d.supplier_name }}</a>{% endif %}
+          {% if d.asin and not d.is_sample %}<a href="https://www.amazon.com/dp/{{ d.asin }}" target="_blank" rel="noopener noreferrer">Amazon</a>{% endif %}
           {% if sup and sup.kind != 'watchlist' %}<span class="chip {{ 'chip-ok' if sup.status == 'approved' else ('chip-danger' if sup.status == 'rejected' else ('chip-warn' if sup.status != 'not_contacted' else '')) }}">{{ sup.status_label }}</span>{% endif %}
         </div>
         {% if d.status != 'pass' and d.reasons %}<div class="deal-meta neg">{{ d.reasons[0] }}</div>{% endif %}

@@ -509,3 +509,39 @@ def test_rejected_deals_leave_the_list_and_watching_has_a_tab(client):
     assert drop_title in signed_in.get("/?status=pass&spend=off&review=any").text
     watching = signed_in.get("/?status=pass&spend=off&review=watching").text
     assert keep_title in watching and drop_title not in watching
+
+
+def test_a_supplier_product_link_fills_in_the_code():
+    from arb.models import Supplier
+
+    qogita = Supplier(product_url="https://api.qogita.com/variants/link/{code}/")
+    assert qogita.product_link("0736658893151") == "https://api.qogita.com/variants/link/0736658893151/"
+    assert qogita.product_link("a b/c") == "https://api.qogita.com/variants/link/a%20b%2Fc/"
+    assert Supplier().product_link("0736658893151") == ""
+
+
+def test_deals_link_to_the_supplier_product_page(signed_in):
+    from arb.db import session_scope
+    from arb.models import Deal, Supplier
+
+    with session_scope() as session:
+        supplier = Supplier(slug="link_test", name="Link Test Supplier")
+        session.add(supplier)
+        session.flush()
+        supplier_id = supplier.id
+    path = f"/suppliers/{supplier_id}"
+    assert "Product page link" in signed_in.get(path).text
+    url = "https://api.qogita.com/variants/link/{code}/"
+    signed_in.post(f"{path}/update", data={"status": "not_contacted", "product_url": url, "csrf_token": token(signed_in, path)})
+    with session_scope() as session:
+        assert session.get(Supplier, supplier_id).product_url == url
+        session.add(Deal(supplier_id=supplier_id, supplier_name="Link Test Supplier", code="0736658893151",
+                         asin="B07LG6PWSL", title="Wet Brush Link Test", status="pass",
+                         econ={"base": {}, "pessimistic": {}, "optimistic": {}, "self_prep": {}}))
+    page = signed_in.get("/?status=all&q=Wet+Brush+Link+Test").text
+    assert 'href="https://api.qogita.com/variants/link/0736658893151/"' in page and "Open on Link Test Supplier" in page
+
+    for bad in ("javascript:alert(1)//{code}", "https://example.com/no-placeholder"):
+        signed_in.post(f"{path}/update", data={"status": "not_contacted", "product_url": bad, "csrf_token": token(signed_in, path)})
+        with session_scope() as session:
+            assert session.get(Supplier, supplier_id).product_url == url          # refused, left as it was

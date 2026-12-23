@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime as dt
 from typing import Any
+from urllib.parse import quote
 
 from sqlalchemy import JSON, Boolean, Date, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -68,6 +69,7 @@ class Supplier(Base):
     is_sample: Mapped[bool] = mapped_column(Boolean, default=False)
     is_seed: Mapped[bool] = mapped_column(Boolean, default=False)
     price_includes_shipping: Mapped[bool] = mapped_column(Boolean, default=False)   # e.g. Qogita: delivered price
+    product_url: Mapped[str] = mapped_column(String(300), default="")   # product page, "{code}" = the item's barcode
 
     status: Mapped[str] = mapped_column(String(30), default="not_contacted", index=True)
     follow_up_date: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
@@ -88,6 +90,10 @@ class Supplier(Base):
     @property
     def status_label(self) -> str:
         return STATUS_LABELS.get(self.status, self.status)
+
+    def product_link(self, code: str) -> str:
+        """This supplier's page for one item, or "" when no link pattern is set."""
+        return self.product_url.replace("{code}", quote(str(code), safe="")) if self.product_url else ""
 
 
 class SupplierNote(Base):

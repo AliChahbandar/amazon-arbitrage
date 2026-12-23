@@ -197,6 +197,7 @@ ADDED_COLUMNS = [
     ("deals", "self_prep_pass", "BOOLEAN DEFAULT 0"),
     ("suppliers", "price_includes_shipping", "BOOLEAN DEFAULT 0"),
     ("supplier_items", "stock_units", "INTEGER"),
+    ("suppliers", "product_url", "VARCHAR(300) DEFAULT ''"),
 ]
 
 

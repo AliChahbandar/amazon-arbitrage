@@ -39,6 +39,7 @@
         <div class="field"><label for="sp">Works with sole proprietors</label><select id="sp" name="sole_prop_ok">{% for k, l in [('unknown', 'Not known yet'), ('yes', 'Yes'), ('likely', 'With EIN and resale certificate'), ('no', 'No')] %}<option value="{{ k }}" {{ 'selected' if s.sole_prop_ok == k }}>{{ l }}</option>{% endfor %}</select></div>
         <div class="field"><label for="moq">Minimum order</label><input id="moq" type="text" name="moq_note" value="{{ s.moq_note }}" size="28"></div>
       </div>
+      <div class="field"><label for="purl">Product page link</label><input id="purl" type="text" name="product_url" value="{{ s.product_url or '' }}" size="60" placeholder="https://api.qogita.com/variants/link/{code}/"><span class="small muted">{code} is replaced by the item's barcode. Each deal then gets an "Open on {{ s.name }}" link.</span></div>
       <div class="field"><label for="notes">About this supplier</label><textarea id="notes" name="notes" rows="3">{{ s.notes }}</textarea></div>
       <label class="check field"><input type="checkbox" name="price_includes_shipping" value="1" {{ 'checked' if s.price_includes_shipping }}> Price includes shipping to us (a delivered price, like Qogita). Freight from this supplier then counts as $0.</label>
       <label class="check field"><input type="checkbox" name="do_not_contact" value="1" {{ 'checked' if s.do_not_contact }}> Do not contact (they asked us to stop, or we decided not to pursue). Blocks sending.</label>

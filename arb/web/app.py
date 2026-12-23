@@ -853,8 +853,8 @@ def supplier_page(request: Request, supplier_id: int, session: Session = DB):
 def supplier_update(request: Request, supplier_id: int, status: str = Form(...), follow_up_date: str = Form(""),
                     email: str = Form(""), phone: str = Form(""), website: str = Form(""), moq_note: str = Form(""),
                     amazon_policy: str = Form("unknown"), sole_prop_ok: str = Form("unknown"), notes: str = Form(""),
-                    do_not_contact: str = Form(""), price_includes_shipping: str = Form(""), session: Session = DB,
-                    user: str = Depends(current_user)):
+                    do_not_contact: str = Form(""), price_includes_shipping: str = Form(""), product_url: str = Form(None),
+                    session: Session = DB, user: str = Depends(current_user)):
     supplier = _supplier(session, supplier_id)
     if status not in SUPPLIER_STATUSES:
         raise HTTPException(400, "Unknown status.")
@@ -876,6 +876,12 @@ def supplier_update(request: Request, supplier_id: int, status: str = Form(...),
     supplier.moq_note, supplier.notes = moq_note.strip(), notes.strip()
     supplier.amazon_policy = amazon_policy if amazon_policy in {"yes", "no", "restricted", "unknown"} else "unknown"
     supplier.sole_prop_ok = sole_prop_ok if sole_prop_ok in {"yes", "likely", "no", "unknown"} else "unknown"
+    if product_url is not None:
+        link = product_url.strip()
+        if not link or (link.startswith(("https://", "http://")) and "{code}" in link and len(link) <= 300):
+            supplier.product_url = link
+        else:
+            flash(request, "The product page link needs to start with https:// and contain {code}. It was left unchanged.", "warn")
     delivered = price_includes_shipping == "1"
     if delivered != bool(supplier.price_includes_shipping):
         supplier.price_includes_shipping = delivered
