@@ -26,8 +26,6 @@ class Thresholds(BaseModel):
     fast_seller_monthly_sold: int = Field(0, ge=0, le=10_000_000)
     fast_seller_min_roi_pct: float = Field(20.0, ge=0, le=1000)
     fast_seller_min_margin_pct: float = Field(10.0, ge=0, le=100)
-    # Fail listings with no sign of sales (no "bought in past month", no sales-rank drops). Off unless set.
-    require_sales_estimate: bool = False
     # Flag a deal whose ROI is at least this: in wholesale that is usually a wrong pack, product or price. 0 = off.
     too_good_roi_pct: float = Field(0.0, ge=0, le=100_000)
 
@@ -36,6 +34,9 @@ class SkipRules(BaseModel):
     max_amazon_instock_pct_90d: float = Field(30.0, ge=0, le=100)
     max_fba_offers: int = Field(15, ge=1, le=500)
     max_price_drop_pct_90d: float = Field(15.0, ge=0, le=100)
+    # Skip a listing with fewer known sales a month than this. 1 = skip only when there is evidence of no
+    # sale at all in 30 days. An unknown sales rate is a warning flag, not a skip.
+    min_monthly_sales: int = Field(1, ge=0, le=100000)
 
 
 class FlagRules(BaseModel):

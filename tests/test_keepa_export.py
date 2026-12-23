@@ -178,3 +178,97 @@ def test_amazons_own_pack_size_is_read(cfg, tmp_path):
     parsed = by_asin(parse_keepa_export(write_export(tmp_path / "size.csv", [six, one], headers), cfg, captured_at=CAPTURED))
     assert parsed["B08W24PYQS"].listing_pack_qty == 6
     assert parsed["B004KU9PN4"].listing_pack_qty == 1
+
+
+# ------------------------------------------------------------------ the real Excel export
+# Column names and value formats below are copied from real Keepa Pro Product Viewer exports (.xlsx, Dec 2026).
+XLSX_HEADERS = [
+    "Image", "Title", "Sales Rank: Current", "Sales Rank: 90 days avg.", "Sales Rank: Drops last 30 days",
+    "Monthly Sales Trends: Bought in past month", "Buy Box 🚚: Current", "Buy Box 🚚: 90 days avg.",
+    "Amazon: 90 days OOS", "New: Current", "New: 90 days avg.", "New Offer Count: Current",
+    "New FBA Offer Count: Current", "New FBM Offer Count: Current", "Total Offer Count", "Categories: Root", "ASIN",
+    "Imported by Code", "Product Codes: UPC", "Product Codes: EAN", "Brand", "Package: Length (cm)",
+    "Package: Width (cm)", "Package: Height (cm)", "Package: Weight (g)", "Item: Weight (g)", "Package: Quantity",
+    "Number of Items",
+    "Is HazMat", "Hazardous Materials",
+]
+SHAMPOO = {
+    "Title": "Test Brand Repair Shampoo 10 oz", "Sales Rank: Current": 52000, "Sales Rank: Drops last 30 days": 40,
+    "Monthly Sales Trends: Bought in past month": 100, "Buy Box 🚚: Current": 19.99, "Buy Box 🚚: 90 days avg.": 20.5,
+    "Amazon: 90 days OOS": 0.87,               # a fraction: Amazon was OUT of stock 87% of the 90 days
+    "New: Current": 19.99, "New Offer Count: Current": 4, "New FBA Offer Count: Current": None,   # blank: none
+    "New FBM Offer Count: Current": 4, "Total Offer Count": 4, "Categories: Root": "Beauty & Personal Care",
+    "ASIN": "B0TESTSHMP", "Imported by Code": "0012345678905", "Product Codes: UPC": "012345678905",
+    "Brand": "Test Brand", "Package: Length (cm)": 20, "Package: Width (cm)": 6, "Package: Height (cm)": 5,
+    "Package: Weight (g)": None, "Item: Weight (g)": 320, "Package: Quantity": 1, "Number of Items": 1, "Is HazMat": "no",
+    "Hazardous Materials": None,
+}
+
+
+def write_xlsx(path, rows, headers=XLSX_HEADERS):
+    from openpyxl import Workbook
+
+    wb = Workbook()
+    ws = wb.active
+    ws.append(headers)
+    for row in rows:
+        ws.append([row.get(h) for h in headers])
+    ws.append(["Exported on 23.12.2026 by Keepa.com"])     # Keepa's footer line
+    wb.save(path)
+    return path
+
+
+def test_real_excel_export_columns_and_formats(cfg, tmp_path):
+    parsed = parse_keepa_export(write_xlsx(tmp_path / "keepa.xlsx", [SHAMPOO]), cfg, captured_at=CAPTURED)
+    assert len(parsed.products) == 1 and parsed.skipped == 1             # the footer line is not a product
+    assert parsed.missing == []
+    m = parsed.products[0]
+    assert m.amazon_instock_pct_90 == 13.0           # out of stock 87% -> in stock 13%, not 99.13%
+    assert m.fba_offers == 0 and m.total_offers == 4  # blank FBA count with 4 FBM offers = no FBA sellers
+    assert m.monthly_sold == 100 and "bought in past month" in m.monthly_sold_source
+    assert "0012345678905" in m.upcs                 # the code Product Viewer was given
+    assert m.weight_lb == round(320 / 453.592, 3) and not m.dims_estimated   # item weight when package weight is blank
+    assert m.is_hazmat is False and m.hazmat_checked is True
+
+
+def test_real_excel_export_hazmat_and_quiet_listings(cfg, tmp_path):
+    rows = [{**SHAMPOO, "ASIN": "B0TESTHAZ1", "Is HazMat": "yes"},
+            {**SHAMPOO, "ASIN": "B0TESTHAZ2", "Hazardous Materials": "AEROSOLS, class 2.1"},
+            {**SHAMPOO, "ASIN": "B0TESTQUIE", "Monthly Sales Trends: Bought in past month": None,
+             "Sales Rank: Drops last 30 days": 0},
+            {**SHAMPOO, "ASIN": "B0TESTNONE", "New Offer Count: Current": None, "New FBM Offer Count: Current": None,
+             "Total Offer Count": None}]
+    products = {m.asin: m for m in parse_keepa_export(write_xlsx(tmp_path / "k.xlsx", rows), cfg, captured_at=CAPTURED).products}
+    assert products["B0TESTHAZ1"].is_hazmat and products["B0TESTHAZ2"].is_hazmat
+    assert products["B0TESTHAZ2"].hazmat_type == "AEROSOLS, class 2.1"
+    quiet = products["B0TESTQUIE"]
+    assert quiet.monthly_sold == 0 and "no sales-rank drops" in quiet.monthly_sold_source
+    assert products["B0TESTNONE"].fba_offers == 0    # no offers at all: Keepa leaves the counts blank
+
+
+def test_a_listing_with_no_sales_is_skipped_and_testers_are_skipped(cfg, tmp_path, today):
+    from arb.pipeline import ItemInput, analyze
+
+    rows = [{**SHAMPOO, "ASIN": "B0TESTQUIE", "Monthly Sales Trends: Bought in past month": None,
+             "Sales Rank: Drops last 30 days": 0, "Amazon: 90 days OOS": 1}]
+    quiet = parse_keepa_export(write_xlsx(tmp_path / "q.xlsx", rows), cfg, captured_at=CAPTURED).products[0]
+    item = ItemInput(code="0012345678905", title="Test Brand Repair Shampoo 10oz", brand="Test Brand", each_cost=3.0)
+    result = analyze(item, quiet, cfg, today)
+    assert result.status == "skip" and result.reasons == [
+        "About 0 sales a month (no sales-rank drops in 30 days and no 'bought in past month'); the minimum is 1."]
+    selling = parse_keepa_export(write_xlsx(tmp_path / "s.xlsx", [{**SHAMPOO, "Amazon: 90 days OOS": 1}]), cfg,
+                                 captured_at=CAPTURED).products[0]
+    tester = ItemInput(code="0012345678905", title="Test Brand Repair Shampoo 10oz Tester", brand="Test Brand", each_cost=3.0)
+    result = analyze(tester, selling, cfg, today)
+    assert result.status == "skip" and "testers" in result.reasons[0]
+
+
+def test_pack_qty_default_reads_every_line_as_one_item(tmp_path):
+    from arb.sources.distributor import ColumnMapping, parse_price_list
+
+    path = tmp_path / "list.csv"
+    path.write_text("GTIN,Name,Price,Unit\n0012345678905,Ivory Bar Soap 4oz - Pack of 18,2.66,18\n", encoding="utf-8")
+    mapping = ColumnMapping(supplier="Q", columns={"upc": "GTIN", "title": "Name", "unit_cost": "Price", "case_pack": "Unit"},
+                            pack_qty_default=1)
+    item = parse_price_list(path, mapping).items[0]
+    assert item.pack_qty == 1 and item.each_cost == 2.66 and item.case_pack == 18

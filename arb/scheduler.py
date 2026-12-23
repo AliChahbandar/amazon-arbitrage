@@ -30,7 +30,7 @@ from .db import get_or_create_supplier, get_setting, session_scope, set_setting
 from .models import Run, utcnow
 from .paths import ROOT, mappings_dir
 from .pipeline import ensure_sample_data, run_pipeline, run_slot
-from .sources.base import market_mode
+from .sources.base import NO_KEY_MESSAGE, market_mode
 
 log = logging.getLogger("arb.scheduler")
 
@@ -172,8 +172,14 @@ class Scheduler:
             try:
                 with session_scope() as session:
                     notes = import_dropped_price_lists(session, cfg)
-                    if market_mode(session) == "sample":
+                    mode = market_mode(session)
+                    if mode == "sample":
                         ensure_sample_data(session)
+                    if mode == "none":     # nothing to price deals with: wait for a Keepa upload, invent nothing
+                        self.last_notes = notes
+                        self.last_error = NO_KEY_MESSAGE
+                        log.info("Automatic run skipped: no Keepa data")
+                        return True
                     run = run_pipeline(session, cfg, username=AUTOMATIC)
                     if notes:
                         run.errors = [*run.errors, *(n for n in notes if "imported" not in n)][:300]

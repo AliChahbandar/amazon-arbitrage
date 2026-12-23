@@ -14,5 +14,6 @@ columns:
   pack_qty: null
   stock: "Lowest Priced Offer Inventory"        # units available at that lowest price
 moq_unit: units
-price_is_per_item: true   # "Pack of 24" in a Qogita name is the carton; the price is for one barcode. An Amazon multi-pack multiplies it.
-notes: "Price is the cheapest offer incl. shipping. Qogita also has a per-supplier minimum order value (export filtered to MOV <= $500). Delivery 10 business days to 4 weeks; most offers are pre-orders."
+pack_qty_default: 1  # each line is ONE retail item (one barcode). "Pack of 12" in a Qogita title is the lot,
+                     # e.g. Ivory bar soap "Pack of 18" at $2.66 is $2.66 per bar, bought 18 at a time.
+notes: "Price is the cheapest offer incl. shipping, per item. Qogita also has a per-supplier minimum order value (export filtered to MOV <= $500). Delivery 10 business days to 4 weeks; most offers are pre-orders. Confirm once in a Qogita cart that a Unit-24 line adds 24 pieces."

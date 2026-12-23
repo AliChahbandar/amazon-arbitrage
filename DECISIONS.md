@@ -43,7 +43,7 @@ conservative option (higher costs, stricter filters). Dated 2026-11-26.
 | 24 | Monthly minimums, monthly fees and setup fees are spread per unit at the assumed volume (300 a month, setup over 12 months). | A $0.55 rate with a $300 minimum is really $1.00 a unit at 300 units. |
 | 25 | A center whose unit minimum is above our volume is shown but never picked as "cheapest". | Dollan, McKenzie and Heroic need 400 to 1,000 units a month. |
 | 26 | AMZ Prep's "$0.40" is marked a floor price and never picked as cheapest. | Its page says "starting at" for qualifying volume, with most extras quoted. |
-| 27 | Five centers come from a directory, not their own page, and are labelled "directory rates". | Their pages were JavaScript-only, blocked or not found. Three more are listed as quote-only. |
+| 27 | Every priced center is read from its own site (re-checked 2026-12-01; JavaScript-only pages in a real browser). Delaware Prep & Fulfillment and Prep Ninjas moved to quote-only. | Neither has a site of its own, and directories now say both quote per account, so the directory figures could not be confirmed. Any center read from a directory is still labelled "directory rates". |
 | 28 | State sales tax uses base state rates only. | Local rates vary by address; base rate is enough to compare states. |
 
 ## Matching, filters and scoring
@@ -95,7 +95,7 @@ conservative option (higher costs, stricter filters). Dated 2026-11-26.
 | 56 | Built a generic permitted-feed adapter (CSV/JSON URL, robots.txt check, rate limit), off until a URL is configured. | No retailer or wholesaler offers an open deals API; feeds are how approved accounts get data. |
 | 57 | SP-API is called with plain HTTPS (Login with Amazon token, no extra SDK) and is off. | Fewer dependencies; request signing has not been required since 2023. |
 | 58 | Sample data uses real brand and product names with invented ASINs, UPCs, prices and costs, labelled SAMPLE everywhere. | Realistic screens without presenting anything as a real offer. |
-| 59 | The first run with a Keepa key removes sample suppliers and deals. | Sample and real numbers must never mix. |
+| 59 | Sample data is shown only when `ARB_FORCE_MOCK=true`. With no Keepa key the app shows no deals and says why; the dashboard removes leftover sample suppliers and deals when it starts. | Ali is using the app for real decisions: an invented price on screen (a $44 detergent that sells for $18) is worse than an empty page. |
 
 ## App and repository
 
@@ -144,7 +144,7 @@ conservative option (higher costs, stricter filters). Dated 2026-11-26.
 
 | # | Decision | Reason |
 |---|---|---|
-| 88 | Keepa Pro (website) exports uploaded on Settings are a market-data source. Order of use: API key, then uploads, then sample data. | Keepa Pro (€29/mo) loads about 36,000 products a day by hand, against about 9,600 a day for the €49 API plan. A one-off "analyze this file" button would have fought the hourly run and the sample data. |
+| 88 | Keepa Pro (website) exports uploaded on Settings are a market-data source. Order of use: API key, then uploads. With neither there are no deals (decision 59); sample data only with `ARB_FORCE_MOCK=true`. | Keepa Pro (€29/mo) loads about 36,000 products a day by hand, against about 9,600 a day for the €49 API plan. A one-off "analyze this file" button would have fought the hourly run and the sample data. |
 | 89 | Export columns are found by pattern, not exact name. A missing FBA count falls back to all new offers, and a missing hazmat column adds a "Hazmat not checked" flag. | Keepa's headers carry emoji and units, and a real export has not been seen yet. Counting all sellers gives a smaller, safer share of sales. |
 | 90 | The newest upload wins per ASIN. Codes match without leading zeros. A code on two listings goes to the better seller. Data older than 7 days is flagged. | A UPC, its 13- or 14-digit GTIN and the EAN all have to find the listing. Prices move, so old numbers have to look old. |
 | 91 | Self-prep is an extra column, not a switch: supplies $0.15 a unit, our time $0, Florida tax 7.5% only without a resale certificate. Pass/fail, score and quantity stay on prep-center costs. A "Self-prep winners" tab lists deals that only work self-prepped. | The team wants the best ROI with a prep center first, and self-prep only for small orders where it is worth it. The JM mask only works self-prepped. |
@@ -154,13 +154,25 @@ conservative option (higher costs, stricter filters). Dated 2026-11-26.
 | 95 | Passing deals need 25% ROI and 12% margin. Fast sellers (1,000+ bought a month, all sellers) need 20% ROI and 10% margin. The pessimistic-case check applies to both. The lower bar is never stricter than the normal one. Self-prep uses the same bar. The fast-seller bar is off (0) unless set. | The team will take a lower return on products that sell very often. Margin had to come down with ROI: at Amazon's fees a 15% margin means about 26 to 41% ROI on anything under $50, so lowering ROI alone would have changed nothing. |
 | 96 | No dollar minimum per unit (min_net_profit 0). Only ROI and margin decide. | The team judges deals by percentage return. The pessimistic-case check stays: it guards against losing money, not a dollar target. |
 
-## Honest deals (2026-12-23, on request: "I want to see accurate deals")
+## First real Keepa exports and the Qogita review (2026-12-23)
 
 | # | Decision | Reason |
 |---|---|---|
-| 97 | A price-list mapping can say "the price buys one item" (`price_is_per_item`). Then every line is one retail unit, pack words in the name are ignored, and an Amazon multi-pack multiplies the cost. It is on for Qogita. | Qogita names products "… - Pack of 24" for the carton but prices one barcode. Reading the name divided the cost: a $4.15 box of Tampax became $0.69, and all 7 deals the team checked were fake. |
-| 98 | Amazon's own size field ("2 Ounce (Pack of 6)", Keepa's Size column) counts as a stated multi-pack. | "(6 Pieces)" in a title reads like one item of 6 pieces. Keepa's size field said 6 cans, and the deal lost 57%, not gained 90%. |
-| 99 | "Must show signs of selling" is on: a listing with no purchases last month and no sales-rank drops fails. | 67 of 140 passing deals had no sign of any sale. A deal that never sells is not a deal. |
-| 100 | ROI of 200% or more gets a "Looks too good" warning. It does not fail the deal. | In wholesale that is almost always a wrong pack, product or old price (Personna 60-count at $2.53 had no live offer). A real one can still be checked and bought. |
-| 101 | Supplier stock at the listed price is read when the price list has it (Qogita: "Lowest Priced Offer Inventory"). Less than the suggested buy adds an "Only N in stock" warning. | A $0.61 Revlon offer had 9 units. The rest would cost more. |
-| 102 | Derived fee rate cards are built once per fee file and cached. | Building them per lookup made a 24,000-item run take about 18 minutes; it now takes about one. |
+| 97 | The export reader follows the real Excel export: "Amazon: 90 days OOS" is a fraction of time out of stock, a blank FBA count with FBM offers means no FBA sellers, blank offer counts mean none, "Monthly Sales Trends: Bought in past month" is the sales figure, "Imported by Code" joins the matched codes, and "Is HazMat" or a "Hazardous Materials" text marks hazmat. | Checked against five real exports (21,000 listings). Read the other way, Amazon looked in stock on every listing and every deal was skipped. |
+| 98 | A listing with no sales-rank drops in 30 days and no "bought in past month" counts as 0 sales a month and is skipped (`min_monthly_sales`, default 1). | 43 of the first 79 passes had not sold once in a month. |
+| 99 | Testers, samples and not-for-resale items are skipped. | Amazon does not allow them to be sold as new. |
+| 100 | A "(24 Pieces)" listing against a one-item supplier price, and a counter display ("Display 2-Packs (12 Jars)"), are priced as the whole box and marked unclear. A supplier mapping can say every line is one retail item (`pack_qty_default: 1`, set for Qogita). | Qogita prices one item, and "Pack of 18" in its titles is the lot. Read as a multipack, a $2.66 soap bar looked like 18 bars for $2.66. |
+| 101 | Designer fragrance and prestige beauty houses join the gated-brand warning list. Brand names match without accents. | They filled most of the first passing list, and new sellers are usually refused them. "Lancôme" missed "Lancome". |
+| 102 | Price stability scores neutral when the export has no 90-day low. | Without the low, every listing scored full marks for stability. |
+| 103 | Rejected deals drop off the deals list (the Review filter brings them back), and deals marked Watching have their own tab. | The shortlist from a 24,000-item catalog has to be easy to find. |
+| 104 | Fee rate cards are built once per run, not per lookup. | Rebuilding them was most of a 13-minute run over 13,000 deals; it now takes about 2 minutes. |
+
+## Honest deals (2026-12-23, on request: "I want to see accurate deals")
+
+Ali's merge (97 to 104) already covers Qogita priced per item (`pack_qty_default: 1`), skipping listings with no sales and the fee-card cache, so only these are new.
+
+| # | Decision | Reason |
+|---|---|---|
+| 105 | Amazon's own size field ("2 Ounce (Pack of 6)", Keepa's Size column) counts as a stated multi-pack. | "(6 Pieces)" in a title reads like one item of 6 pieces. Keepa's size field said 6 cans: Got2B lost 57%, not gained 90%. |
+| 106 | ROI of 200% or more gets a "Looks too good" warning (`too_good_roi_pct`, 0 = off). It does not fail the deal. | In wholesale that is almost always a wrong pack, product or old price (Personna 60-count at $2.53 had no live offer). A real one can still be checked and bought. |
+| 107 | Supplier stock at the listed price is read when the price list has it (Qogita: "Lowest Priced Offer Inventory"). Less than the suggested buy adds an "Only N in stock" warning. | A $0.61 Revlon offer had 9 units. The rest would cost more. |

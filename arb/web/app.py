@@ -36,7 +36,7 @@ from ..models import (
 )
 from ..outreach import mailer
 from ..outreach import templates as email_templates
-from ..pipeline import ensure_sample_data, quick_check, rescore_deals, run_pipeline, run_slot
+from ..pipeline import clear_sample_data, ensure_sample_data, quick_check, rescore_deals, run_pipeline, run_slot
 from ..scheduler import scheduler
 from ..sources.keepa_source import estimate_tokens
 from ..planner import candidate_from_deal, plan_order
@@ -44,7 +44,7 @@ from ..prep import compare_prep_centers
 from ..reports import category_comparison
 from ..scoring import WEEKS_PER_MONTH, exceeds_spend_filter
 from ..settings import get_env
-from ..sources.base import get_market_source, market_mode
+from ..sources.base import NoMarketData, get_market_source, market_mode
 from ..sources.distributor import guess_mapping, import_price_list, list_mappings, load_mapping, read_table
 from ..keepa_export import KeepaExportError
 from ..sources.keepa_upload import (
@@ -212,6 +212,15 @@ async def lifespan(app: FastAPI):
                     run_pipeline(session, load_config(), username="startup")
         except Exception:  # the dashboard must still start if sample loading fails
             log.exception("Could not load sample data")
+    else:
+        # real use: invented suppliers, prices and deals from an earlier sample run never stay on screen
+        try:
+            with session_scope() as session:
+                removed = clear_sample_data(session)
+            if removed:
+                log.info("Removed %s sample suppliers and their deals", removed)
+        except Exception:
+            log.exception("Could not remove sample data")
     scheduler.start()
     try:
         yield
@@ -315,7 +324,8 @@ def page(request: Request, name: str, session: Session, **context: Any) -> HTMLR
     mode = market_mode(session)
     context.update(
         request=request, user=request.session.get("user"), csrf=csrf_token(request),
-        flashes=take_flashes(request), mock_mode=mode == "sample", market_mode=mode, cfg=cfg, path=request.url.path,
+        flashes=take_flashes(request), mock_mode=mode == "sample", market_mode=mode, no_market_data=mode == "none",
+        cfg=cfg, path=request.url.path,
         follow_up_count=len(mailer.follow_ups_due(session)) if request.session.get("user") else 0,
         today=dt.date.today(),
     )
@@ -448,6 +458,7 @@ def filtered_deals(session: Session, cfg, params) -> tuple[list[Deal], dict[str,
     counts = {s: sum(1 for d in deals if d.status == s) for s in ("pass", "fail", "skip")}
     counts["all"] = len(deals)
     counts["self_prep"] = sum(1 for d in deals if is_self_prep_winner(d))
+    counts["watching"] = sum(1 for d in deals if d.status == "pass" and d.review_status == "watching")
 
     limit: float | None = None
     if spend_raw and spend_raw != "off":
@@ -472,8 +483,10 @@ def filtered_deals(session: Session, cfg, params) -> tuple[list[Deal], dict[str,
             continue
         if supplier and str(d.supplier_id) != supplier:
             continue
-        if review and d.review_status != review:
+        if review and review != "any" and d.review_status != review:
             continue
+        if not review and d.review_status == "rejected":
+            continue            # rejected deals drop off the list; the Review filter brings them back
         if only_new and not (d.passing_since and d.passing_since >= cutoff):
             continue
         if query and query not in f"{d.title} {d.brand} {d.asin} {d.code} {d.supplier_name}".lower():
@@ -618,6 +631,8 @@ def _run_now(request: Request, session: Session, user: str, cfg) -> RedirectResp
         kind = "warn" if result.errors else "ok"
         flash(request, f"Run finished: {result.deals_total} deals analysed, {result.deals_pass} pass ({result.new_pass} new), "
                        f"{result.not_found} codes not found, {len(result.errors)} problems.", kind)
+    except NoMarketData as exc:
+        flash(request, f"Nothing was run. {exc}", "warn")
     except Exception as exc:
         log.exception("Run failed")
         flash(request, f"The run stopped early: {exc}", "bad")
@@ -671,6 +686,8 @@ def check_run(request: Request, code: str = Form(""), cost: str = Form(""), case
                 error = f"{code.strip()} was not found. Check the digits, or try the ASIN instead of the UPC."
             else:
                 result = deal_view(found)
+        except NoMarketData as exc:
+            error = str(exc)
         except Exception as exc:
             log.exception("Quick check failed")
             error = f"The lookup failed: {exc}"
@@ -1087,11 +1104,11 @@ RULE_FIELDS: list[tuple[str, str, str, str]] = [
     ("thresholds.fast_seller_monthly_sold", "Fast sellers: bought per month at least", "int", "All sellers together, from Keepa. These products only need the lower ROI and margin below. 0 turns this off."),
     ("thresholds.fast_seller_min_roi_pct", "Fast sellers: minimum ROI (%)", "float", "Never stricter than the normal minimum."),
     ("thresholds.fast_seller_min_margin_pct", "Fast sellers: minimum net margin (%)", "float", ""),
-    ("thresholds.require_sales_estimate", "Must show signs of selling", "bool", "Fails listings where Keepa shows no purchases last month and no sales-rank drops."),
     ("thresholds.too_good_roi_pct", "Flag deals with ROI of at least (%)", "float", "Usually a wrong pack size, product or price. 0 turns the flag off."),
     ("skip_rules.max_amazon_instock_pct_90d", "Skip if Amazon was in stock more than (% of 90 days)", "float", ""),
     ("skip_rules.max_fba_offers", "Skip if more FBA offers than", "int", ""),
     ("skip_rules.max_price_drop_pct_90d", "Skip if price dropped more than (% vs 90-day average)", "float", ""),
+    ("skip_rules.min_monthly_sales", "Skip if fewer known sales a month than", "int", "1 skips listings with no sign of a sale in 30 days"),
     ("buy_quantity.weeks_of_stock_min", "Weeks of stock, low end", "float", ""),
     ("buy_quantity.weeks_of_stock_max", "Weeks of stock, high end", "float", ""),
     ("spend_filter.enabled", "Spend filter on by default", "bool", "Hides deals whose minimum order costs more than the amount below."),
@@ -1265,18 +1282,25 @@ def settings_password(request: Request, current: str = Form(""), new: str = Form
 
 # ------------------------------------------------------------------ getting started + activity
 CHECKLIST = [
-    ("seller_account", "Open an Amazon seller account (Professional plan, $39.99 a month)"),
-    ("ein", "Get a free EIN from the IRS (online, same day, works for sole proprietors)"),
-    ("dba", "Register a business name (DBA) with the county or state, if we do not want to trade under our own names"),
+    ("dba", "Pick our business name: our own names, or a brand name registered as a DBA with the county or state"),
+    ("gmail", "Create the shared business Gmail and give the other partner delegate access"),
+    ("accountant", "Talk to an accountant: two owners with no entity are a general partnership, each personally liable"),
+    ("ein", "Get a free EIN from the IRS (online, same day)"),
     ("resale", "Get a state resale certificate (seller's permit) from our state's tax agency"),
+    ("license", "Get the Hillsborough County local business tax receipt, plus the City of Tampa one if we are inside city limits"),
     ("bank", "Open a separate business bank account"),
-    ("keepa", "Subscribe to Keepa's API and paste the key into .env"),
-    ("prep", "Open an account with a prep center and record its address as our ship-to"),
+    ("address", "Get a mailing address for email footers (a PO box or virtual mailbox is fine) and fill in Settings > Business details"),
+    ("seller_account", "Open an Amazon seller account (Professional plan, $39.99 a month)"),
+    ("keepa", "Subscribe to Keepa Pro (€29 a month) and upload a Product Viewer export on Settings"),
+    ("smtp", "Turn on 2-step verification on the Gmail, create an App Password and paste it into .env as SMTP_PASSWORD"),
+    ("passwords", "Change both dashboard passwords under Settings and delete the USER1/USER2_PASSWORD lines from .env"),
+    ("fees", "Check the fee tables against Seller Central, including the 2027 fee card (about 20 minutes)"),
+    ("prep", "Choose a prep center, get real freight quotes, and record its address as our ship-to"),
     ("first_supplier", "Get approved by a first wholesaler and import its price list"),
-    ("first_order", "Place a first small order that passes every filter"),
+    ("first_order", "Place a first small order that passes every filter, after checking the top deals on Amazon by hand"),
+    ("spapi", "Connect SP-API once the seller account is live: official fees, gating checks and our own price tracker"),
     ("llc", "Decide on an LLC once orders are regular (see below)"),
     ("insurance", "Get general liability insurance when Amazon asks for it (after $10,000 of sales in a month)"),
-    ("spapi", "Connect SP-API once the seller account is live, for official fees and gating checks"),
 ]
 
 

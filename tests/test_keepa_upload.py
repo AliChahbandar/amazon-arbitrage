@@ -106,12 +106,12 @@ def test_codes_for_keepa_can_skip_codes_with_fresh_data(db_session, cfg, tmp_pat
     assert codes == ["028901051709", "012345678905"]       # the mask was checked today; the slicer 9 days ago
 
 
-def test_market_mode_prefers_the_api_then_uploads_then_sample_data(db_session, cfg, tmp_path, monkeypatch):
+def test_market_mode_prefers_the_api_then_uploads_and_never_invents_data(db_session, cfg, tmp_path, monkeypatch):
     def env(**kw):
         monkeypatch.setattr(sources_base, "get_env", lambda: Env(**kw))
 
     env(force_mock=False, keepa_api_key="")
-    assert sources_base.market_mode(db_session) == "sample"
+    assert sources_base.market_mode(db_session) == "none"          # no data: no deals, no sample data
     upload(db_session, cfg, tmp_path, [MASK])
     assert has_keepa_uploads(db_session)
     assert sources_base.market_mode(db_session) == "upload"

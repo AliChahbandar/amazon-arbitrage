@@ -114,25 +114,23 @@ def price_band_index(price: float, fees: dict[str, Any]) -> int:
 
 
 # ------------------------------------------------------------ rate cards
-# Built cards per fee file, so a derived card is worked out once instead of on every lookup (hundreds per
-# product). Keyed by the fee dict's id; the dict itself is kept with its cards so that id cannot be reused.
-_CARD_CACHE: dict[int, tuple[dict[str, Any], dict[str, dict[str, Any]]]] = {}
-_CARD_CACHE_SIZE = 8
+# Resolved derived cards, keyed by the identity of the card and fee table they came from. A run looks a card up
+# tens of thousands of times; rebuilding it each time was most of a 13-minute run.
+_RESOLVED: dict[tuple[int, int], tuple[dict[str, Any], dict[str, Any], dict[str, Any]]] = {}
 
 
 def _resolve_card(card: dict[str, Any], fees: dict[str, Any]) -> dict[str, Any]:
-    """Turn a `derived_from` + `uplift` card into a full card. The result is shared: do not change it."""
+    """Turn a `derived_from` + `uplift` card into a full card. Callers must not change the result."""
     if "derived_from" not in card:
         return card
-    held = _CARD_CACHE.get(id(fees))
-    if held is None or held[0] is not fees:
-        if len(_CARD_CACHE) >= _CARD_CACHE_SIZE:
-            _CARD_CACHE.pop(next(iter(_CARD_CACHE)))
-        held = _CARD_CACHE[id(fees)] = (fees, {})
-    built = held[1].get(card["id"])
-    if built is None:
-        built = held[1][card["id"]] = _build_card(card, fees)
-    return built
+    cached = _RESOLVED.get((id(card), id(fees)))
+    if cached is not None and cached[0] is card and cached[1] is fees:
+        return cached[2]
+    if len(_RESOLVED) > 64:
+        _RESOLVED.clear()
+    out = _build_card(card, fees)
+    _RESOLVED[(id(card), id(fees))] = (card, fees, out)
+    return out
 
 
 def _build_card(card: dict[str, Any], fees: dict[str, Any]) -> dict[str, Any]:

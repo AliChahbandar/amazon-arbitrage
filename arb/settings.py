@@ -51,7 +51,9 @@ class Env(BaseModel):
 
     @property
     def mock_mode(self) -> bool:
-        return self.force_mock or not self.keepa_api_key
+        """Invented sample data, only when ARB_FORCE_MOCK=true asks for it (the test suite does).
+        A missing Keepa key never falls back to it: with no key there is simply no market data."""
+        return self.force_mock
 
     @property
     def smtp_configured(self) -> bool:

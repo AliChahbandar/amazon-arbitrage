@@ -9,6 +9,7 @@ from __future__ import annotations
 import datetime as dt
 import math
 import re
+import unicodedata
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Any
@@ -87,7 +88,9 @@ def suggest_quantity(
 
 
 def _norm(text: str) -> str:
-    return re.sub(r"[^a-z0-9 ]+", " ", text.lower())
+    """Lower case, accents dropped ("Lancôme" -> "lancome"), punctuation to spaces."""
+    plain = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    return re.sub(r"[^a-z0-9 ]+", " ", plain.lower())
 
 
 def title_similarity(supplier_title: str, supplier_brand: str, amazon_title: str) -> float:
@@ -255,6 +258,8 @@ def evaluate(market: MarketData, econ: DealEconomics, rules: Rules) -> tuple[str
         skip.append(f"{market.fba_offers} FBA offers (limit {s.max_fba_offers}).")
     if market.price_drop_pct_90 > s.max_price_drop_pct_90d:
         skip.append(f"Price is {market.price_drop_pct_90:.0f}% below its 90-day average (limit {s.max_price_drop_pct_90d:g}%).")
+    if market.monthly_sold is not None and market.monthly_sold < s.min_monthly_sales:
+        skip.append(f"About {market.monthly_sold} sales a month ({market.monthly_sold_source}); the minimum is {s.min_monthly_sales}.")
     if skip:
         return "skip", skip
 
@@ -271,8 +276,6 @@ def evaluate(market: MarketData, econ: DealEconomics, rules: Rules) -> tuple[str
         fail.append(f"Net margin {base.margin_pct:.1f}% is under {bar.min_margin_pct:g}%{bar.note}.")
     if t.require_pessimistic_profit and econ.pessimistic.net_profit <= 0:
         fail.append(f"Loses ${abs(econ.pessimistic.net_profit):.2f} per unit in the pessimistic case.")
-    if t.require_sales_estimate and not market.monthly_sold:
-        fail.append("No sign it sells: Keepa shows no purchases last month and no sales-rank drops.")
     return ("fail", fail) if fail else ("pass", [])
 
 
@@ -307,8 +310,6 @@ def self_prep_passes(status: str, econ: DealEconomics, rules: Rules, market: Mar
         return False
     t = rules.thresholds
     bar = bar_for(market, rules)
-    if t.require_sales_estimate and not market.monthly_sold:
-        return False
     if s.net_profit < t.min_net_profit or s.roi_pct < bar.min_roi_pct or s.margin_pct < bar.min_margin_pct:
         return False
     if t.require_pessimistic_profit:
@@ -340,7 +341,8 @@ def score_deal(market: MarketData, econ: DealEconomics, plan: QuantityPlan, rule
         "competition": 0.5 if market.fba_offers is None else _scale(
             float(market.fba_offers), float(rules.skip_rules.max_fba_offers), float(fm.fba_offers_best)
         ),
-        "stability": _scale(price_range, fm.price_range_pct_worst, fm.price_range_pct_best),
+        # no 90-day low (a Keepa Pro export has none): neutral, like an unknown offer count
+        "stability": 0.5 if market.price_low90 is None else _scale(price_range, fm.price_range_pct_worst, fm.price_range_pct_best),
     }
     points = {
         "margin": parts["margin"] * w.margin,

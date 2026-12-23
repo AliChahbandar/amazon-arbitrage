@@ -73,6 +73,7 @@
       {% endif %}
       {% if deals %}<p class="small" style="margin-top:10px">Best deals from this supplier: {% for d in deals[:4] %}{{ d.title[:40] }} (<span class="{{ 'pos' if d.net_profit > 0 else 'neg' }}">{{ d.net_profit|money }}</span>){% if not loop.last %}, {% endif %}{% endfor %}. <a href="/?status=all&amp;supplier={{ s.id }}">See all</a></p>{% endif %}
     </div>
+
   </div>
 
   <div>

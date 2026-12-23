@@ -47,9 +47,9 @@ class ColumnMapping(BaseModel):
     header_row: int = 0
     columns: dict[str, str | None] = {}
     moq_unit: str = "cases"          # cases | units
-    # The price buys one retail item (one barcode), whatever pack words the product name has. Marketplaces like
-    # Qogita name products "... - Pack of 24" for the carton while pricing a single item.
-    price_is_per_item: bool = False
+    # Retail items in one priced line when the file has no pack column. 1 = every line is one retail item,
+    # so "Pack of 12" in a title is read as the lot size, not as 12 items for the price (true for Qogita).
+    pack_qty_default: int | None = None
     notes: str = ""
 
     def column(self, field: str) -> str | None:
@@ -204,7 +204,7 @@ def parse_price_list(path: Path, mapping: ColumnMapping | None = None) -> Import
                     case_pack=case_pack,
                     case_cost=case_cost,
                     each_cost=round(unit, 4),
-                    pack_qty=parse_int(cell("pack_qty")) or (1 if mapping.price_is_per_item else None),
+                    pack_qty=parse_int(cell("pack_qty")) or mapping.pack_qty_default,
                     moq_units=max(moq_units, 1),
                     stock_units=parse_int(cell("stock")),
                 )

@@ -26,7 +26,8 @@ place. The first group changes the numbers you will make buying decisions on.
 
 4. **Which prep center, and how many units a month do you expect to send?**
    Volume decides the answer: Ready Set Prep N Pack ($1.25, no minimum) is the default; Urva ($0.55 with a
-   $300 monthly minimum) wins above about 550 units a month. Set both on the Prep centers page.
+   $300 monthly minimum) is cheaper from about 240 units a month. Freight distance matters as much as the
+   prep fee: see the UPS quotes at the top of `config/prep_centers.yaml`. Set both on the Prep centers page.
    *Default: Ready Set Prep N Pack at 300 units a month.*
 
 5. **Real freight quotes.**
@@ -41,7 +42,9 @@ place. The first group changes the numbers you will make buying decisions on.
 
 ## Needed before real use
 
-7. **Keepa API key.** Without it everything is sample data. Paste it into `.env` as `KEEPA_API_KEY`.
+7. **Keepa.** Without Keepa data the app shows no deals (it no longer falls back to sample data).
+   Decided 2026-11-30: start with Keepa Pro (€29 a month) and its Product Viewer export; an importer for
+   that file gets built from a real export. The API plan (€49 a month) goes into `.env` as `KEEPA_API_KEY`.
    The Keepa adapter is written against the official package and tested with a stand-in, but it has
    **not been run against the live API**, since there was no key. Watch the first real run.
 
@@ -69,9 +72,11 @@ place. The first group changes the numbers you will make buying decisions on.
 13. **Christmas inbound cutoff.** Set to December 10, 2026 as an estimate (`config/categories.yaml`,
     `season_inbound_cutoff`). Replace it with Amazon's published date. Next year, update the season dates.
 
-14. **Five prep centers are priced from a directory**, not their own site (Oregon Prep Center, Heroic
-    Prep, Delaware Prep & Fulfillment Center, Prep Ninjas, HexPrep). Confirm on their sites before choosing
-    one. Montana Prep Solutions' pricing page carries a 2021 footer; confirm it is current.
+14. **Prep center fine print to confirm before choosing.** Every priced center was re-read from its own site
+    on 2026-12-01. Still worth asking: Ready Set charges extra receiving fees for units over 5 lb (its
+    homepage says over 20 lb); Montana Prep Solutions says it is evaluating new accounts and its page still
+    carries a 2021 footer; HexPrep does not list a poly bag price or minimums. Delaware Prep & Fulfillment
+    and Prep Ninjas have no site of their own and were moved to quote-only.
 
 15. **Suppliers marked "not verified".** Twelve supplier sites blocked or failed the automated read
     (KeHE, UNFI, Quality King, HLA, GTS, Alliance, ACD and others). They are real companies with their

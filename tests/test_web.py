@@ -249,6 +249,7 @@ def test_settings_validation_rejects_bad_weights(signed_in, session_dirs):
     csrf = token(signed_in, "/settings")
     form = {"thresholds.min_net_profit": "2", "thresholds.min_roi_pct": "30", "thresholds.min_margin_pct": "15",
             "skip_rules.max_amazon_instock_pct_90d": "30", "skip_rules.max_fba_offers": "15", "skip_rules.max_price_drop_pct_90d": "15",
+            "skip_rules.min_monthly_sales": "1",
             "buy_quantity.weeks_of_stock_min": "6", "buy_quantity.weeks_of_stock_max": "8", "spend_filter.max_min_order_cost": "3000",
             "planner.max_weeks_of_stock": "26", "planner.concentration_warning_pct": "50", "keepa_upload.max_age_days": "7",
             "thresholds.fast_seller_monthly_sold": "0", "thresholds.fast_seller_min_roi_pct": "20",
@@ -483,3 +484,28 @@ def test_logout(signed_in):
     csrf = token(signed_in, "/")
     assert signed_in.post("/logout", data={"csrf_token": csrf}, follow_redirects=False).headers["location"] == "/login"
     assert signed_in.get("/", follow_redirects=False).status_code == 303
+
+
+def test_rejected_deals_leave_the_list_and_watching_has_a_tab(client):
+    from markupsafe import escape
+
+    from arb.db import session_scope
+    from arb.models import Deal
+    from sqlalchemy import select
+
+    with session_scope() as s:
+        every = s.scalars(select(Deal)).all()
+        prefixes = [d.title[:30] for d in every]
+        passing = [d for d in every if d.status == "pass" and prefixes.count(d.title[:30]) == 1]
+        assert len(passing) >= 2
+        keep, drop = passing[0], passing[1]
+        keep.review_status, drop.review_status = "watching", "rejected"
+        keep_title, drop_title = str(escape(keep.title[:30])), str(escape(drop.title[:30]))
+    signed_in = client
+    signed_in.post("/login", data={"username": "ali", "password": "correct-horse-1", "csrf_token": token(signed_in)})
+    page = signed_in.get("/?status=pass&spend=off").text
+    assert keep_title in page and drop_title not in page and ">Watching<" in page
+    assert drop_title in signed_in.get("/?status=pass&spend=off&review=rejected").text
+    assert drop_title in signed_in.get("/?status=pass&spend=off&review=any").text
+    watching = signed_in.get("/?status=pass&spend=off&review=watching").text
+    assert keep_title in watching and drop_title not in watching

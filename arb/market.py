@@ -94,8 +94,13 @@ def detect_category(root_category_id: int | None, title: str, cfg: Config, root_
         return any(re.search(rf"\b{re.escape(word)}s?\b", text) for word in cfg.categories[key].get("keywords", []))
 
     matched = None
+    root = root_name.strip().lower()
     for key, cat in cfg.categories.items():
         if root_category_id is not None and root_category_id in (cat.get("keepa_root_categories") or []):
+            matched = key
+            break
+        # a Keepa Product Viewer export gives the root category by name, not by id
+        if root_category_id is None and root and root in [n.lower() for n in (cat.get("keepa_root_names") or [])]:
             matched = key
             break
     # Amazon files cleaning products under Health & Household, so the title decides.

@@ -114,14 +114,14 @@ def test_price_per_item_mapping_ignores_pack_words_in_names(tmp_path):
                     "0073010280120,Tampax Cardboard Tampons Regular - Pack of 24,4.15,5\n"
                     "0695645066018,Mr. Pumice PUMI Bar Medium Grit - 24 Pack,1.06,24\n", encoding="utf-8")
     columns = {"upc": "GTIN", "title": "Name", "unit_cost": "Price", "moq": "Unit"}
-    per_item = parse_price_list(path, ColumnMapping(columns=columns, moq_unit="units", price_is_per_item=True))
+    per_item = parse_price_list(path, ColumnMapping(columns=columns, moq_unit="units", pack_qty_default=1))
     assert [i.pack_qty for i in per_item.items] == [1, 1]
     plain = parse_price_list(path, ColumnMapping(columns=columns, moq_unit="units"))
     assert [i.pack_qty for i in plain.items] == [None, None]
 
 
 def test_the_qogita_mapping_prices_one_item():
-    assert load_mapping("qogita").price_is_per_item is True
+    assert load_mapping("qogita").pack_qty_default == 1
 
 
 def test_stock_at_the_price_is_read_when_mapped(tmp_path):

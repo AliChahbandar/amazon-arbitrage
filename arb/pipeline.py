@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import re
 import threading
 from contextlib import contextmanager
 from pathlib import Path
@@ -81,6 +82,9 @@ def misses_season(category: dict[str, Any], today: dt.date, arrival: dt.date) ->
     return in_season and arrival > cutoff
 
 
+_NOT_FOR_SALE = re.compile(r"\b(?:testers?|samples?|complimentary|not for (?:re)?sale)\b", re.I)
+
+
 def analyze(item: ItemInput, product: dict[str, Any] | MarketData, cfg: Config, today: dt.date | None = None) -> DealResult:
     """Full analysis of one supplier item against one Amazon listing: a raw Keepa API product, or market data
     that is already decoded (uploaded Keepa exports)."""
@@ -127,6 +131,11 @@ def analyze_market(item: ItemInput, market: MarketData, cfg: Config, today: dt.d
         market, pack, econ, plan, cfg, supplier_title=item.title, supplier_brand=item.brand, today=today, arrival=arrival,
     )
     status, reasons = evaluate(market, econ, cfg.rules)
+    not_for_sale = _NOT_FOR_SALE.search(f"{item.title} {market.title}")
+    if not_for_sale:
+        reasons = [f"'{not_for_sale.group(0)}' in the title: Amazon does not allow testers, samples or "
+                   f"not-for-resale items to be sold as new."] + (reasons if status == "skip" else [])
+        status = "skip"
     if status == "pass" and (fast := fast_seller_flag(market, econ, cfg.rules)):
         flags.append(fast)
     flags.extend(f for f in (too_good_flag(econ, cfg.rules), low_stock_flag(item.stock_units, pack.multiplier, plan)) if f)
@@ -478,12 +487,18 @@ def ensure_sample_data(session: Session) -> bool:
 
 
 def clear_sample_data(session: Session) -> int:
-    """Remove sample suppliers, their items and their deals."""
+    """Remove sample suppliers (with their items, deals, notes, price lists and emails), every sample deal,
+    and the runs that only ever analysed sample data."""
+    from .sources.mock import MockSource
+
     removed = 0
     for supplier in session.scalars(select(Supplier).where(Supplier.is_sample.is_(True))).all():
         session.execute(delete(Deal).where(Deal.supplier_id == supplier.id))
         session.execute(delete(SupplierItem).where(SupplierItem.supplier_id == supplier.id))
-        session.delete(supplier)
+        session.delete(supplier)   # notes, price lists and emails go with it (cascade)
         removed += 1
     session.execute(delete(Deal).where(Deal.is_sample.is_(True)))
+    session.flush()
+    still_used = select(Deal.run_id).where(Deal.run_id.is_not(None))
+    session.execute(delete(Run).where(Run.source == MockSource.name, Run.id.not_in(still_used)))
     return removed

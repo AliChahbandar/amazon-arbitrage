@@ -239,26 +239,7 @@ def test_passing_on_the_fast_seller_bar_is_flagged(cfg):
     assert fast_seller_flag(m, econ_for(cfg, m, unit_cost=9.0), bars(cfg)) is None          # clears the normal bar anyway
 
 
-# ---- accuracy: no sign of sales, too good to be true ----
-
-def test_a_listing_with_no_sign_of_sales_fails_when_required(cfg):
-    m = market(monthly_sold=None)
-    econ = econ_for(cfg, m)
-    assert evaluate(m, econ, cfg.rules)[0] == "pass"                           # off unless set
-    status, reasons = evaluate(m, econ, bars(cfg, require_sales_estimate=True))
-    assert status == "fail"
-    assert any(r.startswith("No sign it sells") for r in reasons)
-    assert evaluate(market(monthly_sold=40), econ, bars(cfg, require_sales_estimate=True))[0] == "pass"
-
-
-def test_self_prep_also_needs_a_sign_of_sales(cfg):
-    from arb.scoring import self_prep_passes
-
-    m = market(monthly_sold=None)
-    econ = econ_for(cfg, m)
-    assert self_prep_passes("fail", econ, bars(cfg), m) is True
-    assert self_prep_passes("fail", econ, bars(cfg, require_sales_estimate=True), m) is False
-
+# ---- accuracy: too good to be true, too little stock ----
 
 def test_a_deal_that_looks_too_good_is_flagged(cfg):
     from arb.scoring import too_good_flag

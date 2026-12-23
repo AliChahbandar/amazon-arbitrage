@@ -43,6 +43,8 @@ PATTERNS: dict[str, list[str]] = {
     "imported": [r"^imported by code$"],          # the code we pasted into Product Viewer
     "upc": [r"^product codes: upc$", r"^upc$"],
     "ean": [r"^product codes: ean$", r"^ean$"],
+    "gtin": [r"^product codes: gtin$", r"^gtin$"],
+    "imported": [r"^imported by code$"],           # the code Product Viewer was given that found this listing
     "bb_now": [r"^buy box\b[^:]*: current$"],
     "bb_avg90": [r"^buy box\b[^:]*: 90 days avg\.?$"],
     "bb_low90": [r"^buy box\b[^:]*: (lowest|low|min) 90 days$", r"^buy box\b[^:]*: 90 days (lowest|low|min)$"],
@@ -56,20 +58,26 @@ PATTERNS: dict[str, list[str]] = {
     "rank_avg90": [r"^sales rank: 90 days avg\.?$"],
     "rank_drops30": [r"^sales rank: drops last 30 days$"],
     "bought": [r"^(monthly sales trends: )?bought in past month$"],
-    "fba_offers": [r"^new fba offer count: current$", r"^count of retrieved live offers: new, fba$",
+    "fba_offers": [r"^count of retrieved live offers: new, fba$", r"^new fba offer count: current$",
                    r"^new offer count fba: current$"],
-    "offers": [r"^new offer count: current$", r"^total offer count: current$"],
+    "fbm_offers": [r"^count of retrieved live offers: new, fbm$", r"^new fbm offer count: current$",
+                   r"^new offer count fbm: current$"],
+    "offers": [r"^new offer count: current$", r"^total offer count: current$", r"^total offer count$"],
     "amazon_oos90": [r"^amazon: 90 days oos$", r"^amazon: out of stock percentage 90 days$"],
     "length": [r"^package: length \((cm|mm|in|inch|inches)\)$"],
     "width": [r"^package: width \((cm|mm|in|inch|inches)\)$"],
     "height": [r"^package: height \((cm|mm|in|inch|inches)\)$"],
     "weight": [r"^package: weight \((g|kg|lb|lbs|oz)\)$"],
+    "item_weight": [r"^item: weight \((g|kg|lb|lbs|oz)\)$"],
     "package_quantity": [r"^package: quantity$"],
     "number_of_items": [r"^number of items$"],
     "size": [r"^size$"],
-    "hazmat": [r"^is hazmat$", r"^hazmat$", r"^hazardous materials$", r"^dangerous goods$"],
-    "hazmat_type": [r"^hazardous materials$"],
+    "hazmat": [r"^hazardous materials$", r"^dangerous goods$"],     # a description, e.g. "AEROSOLS, class 2.1"
+    "hazmat_flag": [r"^is hazmat$", r"^hazmat$"],                 # yes / no
 }
+# Columns that only help: an export without them still imports. "missing" lists only the ones that matter.
+OPTIONAL = {"bb_low90", "bb_high90", "new_low90", "new_high90", "gtin", "imported", "fbm_offers", "item_weight",
+            "hazmat_flag", "bb_sd90", "size"}
 
 TO_INCHES = {"cm": 1 / 2.54, "mm": 1 / 25.4, "in": 1.0, "inch": 1.0, "inches": 1.0}
 TO_POUNDS = {"g": 1 / 453.592, "kg": 2.20462, "lb": 1.0, "lbs": 1.0, "oz": 1 / 16}
@@ -118,6 +126,17 @@ def number(value: Any) -> float | None:
         return None
 
 
+def _amazon_instock_pct(value: Any) -> float:
+    """Keepa's 'Amazon: 90 days OOS' is the share of the 90 days Amazon was OUT of stock. Excel exports hold a
+    fraction (0.87 = 87%), CSV exports a percentage ("87 %"). Returns how often Amazon WAS in stock, 0-100."""
+    oos = number(value)
+    if oos is None:
+        return 0.0
+    if "%" not in str(value) and 0 <= oos <= 1:
+        oos *= 100.0
+    return round(min(max(100.0 - oos, 0.0), 100.0), 1)
+
+
 def _unit(column: str) -> str:
     match = re.search(r"\(([a-z]+)\)\s*$", clean_header(column))
     return match.group(1) if match else ""
@@ -148,7 +167,7 @@ def parse_keepa_export(path: Path, cfg: Config, *, captured_at: dt.datetime) -> 
             "This does not look like a Keepa export: it has no " + " and no ".join(problems)
             + ". In Keepa's Product Viewer, export the table with those columns shown."
         )
-    missing = [key for key in PATTERNS if key not in cols]
+    missing = [key for key in PATTERNS if key not in cols and key not in OPTIONAL]
 
     products: list[MarketData] = []
     skipped = 0
@@ -191,11 +210,15 @@ def _row_to_market(asin: str, cell, cols: dict[str, str], cfg: Config, captured_
         high90 = high90 if high90 is not None else round(avg90 + spread, 2)
     drop = round(max((avg90 - today) / avg90 * 100.0, 0.0), 1) if today else 0.0
 
-    oos = number(cell("amazon_oos90"))
-    amazon_pct = round(100.0 - oos, 1) if oos is not None else 0.0
+    amazon_pct = _amazon_instock_pct(cell("amazon_oos90"))
 
     offers = number(cell("offers"))
-    fba = number(cell("fba_offers"))
+    if offers is None and "offers" in cols:
+        offers = 0.0                # Keepa leaves offer counts blank when there are none
+    fba, fbm = number(cell("fba_offers")), number(cell("fbm_offers"))
+    if fba is None and "fba_offers" in cols and offers is not None and fbm is not None:
+        # Keepa leaves the FBA count blank when there are none: then every New offer is an FBM one.
+        fba = max(offers - fbm, 0)
     fba_offers = int(fba) if fba is not None else (int(offers) if offers is not None else None)
 
     monthly, monthly_source = None, ""
@@ -204,20 +227,26 @@ def _row_to_market(asin: str, cell, cols: dict[str, str], cfg: Config, captured_
         monthly, monthly_source = int(bought), "Keepa 'bought in past month' (export)"
     elif drops and drops > 0:
         monthly, monthly_source = int(drops), "sales-rank drops in 30 days (a floor)"
+    elif drops == 0 and "rank_drops30" in cols:
+        monthly, monthly_source = 0, "no sales-rank drops in 30 days and no 'bought in past month'"
     rank, rank_avg = number(cell("rank_now")), number(cell("rank_avg90"))
 
     dims: dict[str, float] = dict(FALLBACK_DIMS)
     sizes = {k: number(cell(k)) for k in ("length", "width", "height", "weight")}
+    weight_col = cols.get("weight")
+    if not (sizes["weight"] and sizes["weight"] > 0) and number(cell("item_weight")):
+        sizes["weight"], weight_col = number(cell("item_weight")), cols["item_weight"]   # item weight: a little light
     estimated = not all(v and v > 0 for v in sizes.values())
     if not estimated:
         dims = {
             f"{k}_in": round(sizes[k] * TO_INCHES.get(_unit(cols[k]), 1.0), 2) for k in ("length", "width", "height")
         }
-        dims["weight_lb"] = round(sizes["weight"] * TO_POUNDS.get(_unit(cols["weight"]), 1.0), 3)
+        dims["weight_lb"] = round(sizes["weight"] * TO_POUNDS.get(_unit(weight_col or ""), 1.0), 3)
 
     hazmat_value = str(cell("hazmat") or "").strip()
-    is_hazmat = "hazmat" in cols and hazmat_value.lower() not in NO_VALUES
-    hazmat_type = str(cell("hazmat_type") or "").strip() or hazmat_value
+    flagged = str(cell("hazmat_flag") or "").strip().lower() in {"yes", "true", "1"}
+    is_hazmat = (bool(hazmat_value) and hazmat_value.lower() not in NO_VALUES) or flagged
+    hazmat_value = hazmat_value if hazmat_value.lower() not in NO_VALUES else ("Keepa: Is HazMat = yes" if flagged else "")
 
     title = str(cell("title") or "")
     root_name = str(cell("root") or "").strip()
@@ -228,7 +257,7 @@ def _row_to_market(asin: str, cell, cols: dict[str, str], cfg: Config, captured_
         asin=asin,
         title=title,
         brand=str(cell("brand") or ""),
-        upcs=_codes(cell("imported"), cell("upc"), cell("ean")),
+        upcs=_codes(cell("imported"), cell("upc"), cell("ean"), cell("gtin")),
         root_category_id=root_id,
         root_category_name=root_name,
         category_key=detect_category(root_id, title, cfg, root_name),
@@ -250,8 +279,8 @@ def _row_to_market(asin: str, cell, cols: dict[str, str], cfg: Config, captured_
         package_quantity=int(pkg) if pkg and pkg > 0 else None,
         listing_pack_qty=int(stated.group(1)) if stated and int(stated.group(1)) > 0 else None,
         is_hazmat=is_hazmat,
-        hazmat_type=hazmat_type if is_hazmat else None,
-        hazmat_checked="hazmat" in cols,
+        hazmat_type=hazmat_value if is_hazmat else None,
+        hazmat_checked="hazmat" in cols or "hazmat_flag" in cols,
         last_update=captured_at,
         from_upload=True,
         **dims,

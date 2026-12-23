@@ -12,7 +12,7 @@ bot-protection bypass, robots.txt respected, everything rate-limited. Checked 20
 | **Distributor price lists** | `arb/sources/distributor.py` | On | CSV and XLSX. One saved column mapping per supplier in `config/mappings/`. Headers can be guessed. Bad rows are skipped with a reason. |
 | **Watchlist** | `arb/sources/watchlist.py` | On | CSV of UPC/ASIN and known cost. |
 | **Permitted product feeds** | `arb/sources/feeds.py` | Off until a URL is added to `config/feeds.yaml` | Generic CSV/JSON feed reader for a URL a supplier or affiliate network has given you. Checks robots.txt, identifies itself, rate-limits, stops on 401/403/429. |
-| **Sample data** | `arb/sources/mock.py`, `mock_data.py` | On when there is no Keepa key | 80 invented products in raw Keepa format across all six categories, four supplier price lists, a watchlist. |
+| **Sample data** | `arb/sources/mock.py`, `mock_data.py` | Only when `ARB_FORCE_MOCK=true` (the test suite). Never a fallback for a missing key. | 80 invented products in raw Keepa format across all six categories, four supplier price lists, a watchlist. |
 
 ## Skipped, and why
 

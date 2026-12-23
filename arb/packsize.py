@@ -29,6 +29,8 @@ _PACK_PATTERNS = [
 ]
 _WORD_PACK = re.compile(r"\b(" + "|".join(_WORDS) + r")[- ]pack\b", re.I)
 # "42 Count" may be pods in one tub (pack of 1) or 42 separate items. Ambiguous on its own.
+# "(24 Pieces)" on a listing for something sold one at a time (lip balm, eyeliner) usually means a display box.
+_PIECES_PATTERN = re.compile(r"(\d{1,3})\s*[- ]?\s*(?:pieces|pcs)\b", re.I)
 _COUNT_PATTERN = re.compile(r"(\d{1,4})\s*[- ]?\s*(?:count|ct|pieces|pcs|pods|wipes|sheets|loads)\b", re.I)
 
 
@@ -40,12 +42,11 @@ def parse_pack_qty(title: str | None) -> tuple[int | None, str]:
     word = _WORD_PACK.search(text)
     if word:
         return _WORDS[word.group(1).lower()], "pack"
-    for pattern in _PACK_PATTERNS:
-        match = re.search(pattern, text, re.I)
-        if match:
-            qty = int(match.group(1))
-            if 1 <= qty <= 144:
-                return qty, "pack"
+    found = [int(m.group(1)) for pattern in _PACK_PATTERNS for m in re.finditer(pattern, text, re.I)]
+    found = [qty for qty in found if 1 <= qty <= 144]
+    if found:
+        # A counter display holds several packs ("Display 2-Packs (12 Jars)"): the largest number is the whole box.
+        return (max(found) if "display" in text else found[0]), "pack"
     count = _COUNT_PATTERN.search(text)
     if count:
         return int(count.group(1)), "count"
@@ -121,7 +122,20 @@ def resolve_pack(
     else:
         supplier_qty = 1
 
-    if amazon_qty > 1 and supplier_qty == 1 and not explicit_supplier and amazon_qty in supplier_numbers:
+    pieces = _PIECES_PATTERN.search((amazon_title or "").lower())
+    says_pieces = bool(pieces and int(pieces.group(1)) == a_qty)
+    if (explicit_supplier and supplier_qty == 1 and amazon_qty == 1 and a_kind == "count" and (a_qty or 0) > 1
+            and (keepa_qty == a_qty or says_pieces) and a_qty not in supplier_numbers
+            and not (s_kind == "count" and s_qty == a_qty)):
+        # The supplier price is for one item (e.g. Qogita), Amazon says "24 Pieces" and counts 24 items: often a
+        # display box of 24, sometimes one tub of 24. Price it as 24 (the safe side) and ask for a check.
+        amazon_qty = int(a_qty)  # type: ignore[arg-type]
+        ambiguous = True
+        reasons.append(
+            f"The Amazon listing says {a_qty} {'pieces' if says_pieces else 'count'}, but the supplier price is for one item. "
+            f"Cost multiplied by {a_qty} to be safe; check whether the listing is one item or a box of {a_qty}."
+        )
+    elif amazon_qty > 1 and supplier_qty == 1 and not explicit_supplier and amazon_qty in supplier_numbers:
         # the supplier line mentions the same number: it is the same pack
         supplier_qty = amazon_qty
         reasons.append(f"Supplier line also says {amazon_qty}, so it is treated as the same {amazon_qty}-pack.")
