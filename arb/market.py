@@ -49,6 +49,7 @@ class MarketData(BaseModel):
 
     number_of_items: int | None = None
     package_quantity: int | None = None
+    listing_pack_qty: int | None = None      # Amazon's size field, "2 Ounce (Pack of 6)" -> 6
     is_hazmat: bool = False
     hazmat_type: str | None = None
     hazmat_checked: bool = True         # False when the data had no hazmat field (some Keepa exports)

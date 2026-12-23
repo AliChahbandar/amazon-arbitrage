@@ -74,6 +74,7 @@ def resolve_pack(
     keepa_number_of_items: int | None = None,
     keepa_package_quantity: int | None = None,
     supplier_pack_qty: int | None = None,
+    listing_pack_qty: int | None = None,
 ) -> PackResolution:
     """Work out how many supplier units go into one Amazon unit, and whether we are sure.
 
@@ -84,6 +85,7 @@ def resolve_pack(
          same pack and the cost is used as is.
       3. If the supplier line is silent, a title-stated multi-pack multiplies the cost; a catalog-only item
          count multiplies the cost too (the conservative choice) and is flagged as unclear.
+      Amazon's own size field ("(Pack of 6)", from Keepa's Size column) counts as a title-stated multi-pack.
       4. "42 Count" style sizes only raise a flag when both sides state a count and they differ.
     """
     reasons: list[str] = []
@@ -101,6 +103,11 @@ def resolve_pack(
     from_title = a_kind == "pack" and (a_qty or 1) > 1
     if from_title:
         amazon_qty = int(a_qty or 1)
+    elif listing_pack_qty and listing_pack_qty > 1:
+        # Amazon's own size field ("2 Ounce (Pack of 6)") states the pack even when the title only says "6 Pieces"
+        from_title = True
+        amazon_qty = int(listing_pack_qty)
+        reasons.append(f"Amazon's listing size says (Pack of {amazon_qty}).")
     elif keepa_qty and not (a_kind == "count" and a_qty == keepa_qty):
         amazon_qty = keepa_qty
     else:

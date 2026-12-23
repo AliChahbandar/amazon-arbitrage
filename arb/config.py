@@ -26,6 +26,10 @@ class Thresholds(BaseModel):
     fast_seller_monthly_sold: int = Field(0, ge=0, le=10_000_000)
     fast_seller_min_roi_pct: float = Field(20.0, ge=0, le=1000)
     fast_seller_min_margin_pct: float = Field(10.0, ge=0, le=100)
+    # Fail listings with no sign of sales (no "bought in past month", no sales-rank drops). Off unless set.
+    require_sales_estimate: bool = False
+    # Flag a deal whose ROI is at least this: in wholesale that is usually a wrong pack, product or price. 0 = off.
+    too_good_roi_pct: float = Field(0.0, ge=0, le=100_000)
 
 
 class SkipRules(BaseModel):

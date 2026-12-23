@@ -12,5 +12,7 @@ columns:
   unit_cost: "$ Lowest Price inc. shipping"   # per item, lowest offer, shipping to the US included
   moq: Unit                                   # items you must buy at a time for that offer
   pack_qty: null
+  stock: "Lowest Priced Offer Inventory"        # units available at that lowest price
 moq_unit: units
+price_is_per_item: true   # "Pack of 24" in a Qogita name is the carton; the price is for one barcode. An Amazon multi-pack multiplies it.
 notes: "Price is the cheapest offer incl. shipping. Qogita also has a per-supplier minimum order value (export filtered to MOV <= $500). Delivery 10 business days to 4 weeks; most offers are pre-orders."

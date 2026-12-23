@@ -153,3 +153,14 @@ conservative option (higher costs, stricter filters). Dated 2026-11-26.
 | 94 | Resale certificate setting turned on. | We hold a Florida Annual Resale Certificate, so purchases for resale carry no sales tax. |
 | 95 | Passing deals need 25% ROI and 12% margin. Fast sellers (1,000+ bought a month, all sellers) need 20% ROI and 10% margin. The pessimistic-case check applies to both. The lower bar is never stricter than the normal one. Self-prep uses the same bar. The fast-seller bar is off (0) unless set. | The team will take a lower return on products that sell very often. Margin had to come down with ROI: at Amazon's fees a 15% margin means about 26 to 41% ROI on anything under $50, so lowering ROI alone would have changed nothing. |
 | 96 | No dollar minimum per unit (min_net_profit 0). Only ROI and margin decide. | The team judges deals by percentage return. The pessimistic-case check stays: it guards against losing money, not a dollar target. |
+
+## Honest deals (2026-12-23, on request: "I want to see accurate deals")
+
+| # | Decision | Reason |
+|---|---|---|
+| 97 | A price-list mapping can say "the price buys one item" (`price_is_per_item`). Then every line is one retail unit, pack words in the name are ignored, and an Amazon multi-pack multiplies the cost. It is on for Qogita. | Qogita names products "… - Pack of 24" for the carton but prices one barcode. Reading the name divided the cost: a $4.15 box of Tampax became $0.69, and all 7 deals the team checked were fake. |
+| 98 | Amazon's own size field ("2 Ounce (Pack of 6)", Keepa's Size column) counts as a stated multi-pack. | "(6 Pieces)" in a title reads like one item of 6 pieces. Keepa's size field said 6 cans, and the deal lost 57%, not gained 90%. |
+| 99 | "Must show signs of selling" is on: a listing with no purchases last month and no sales-rank drops fails. | 67 of 140 passing deals had no sign of any sale. A deal that never sells is not a deal. |
+| 100 | ROI of 200% or more gets a "Looks too good" warning. It does not fail the deal. | In wholesale that is almost always a wrong pack, product or old price (Personna 60-count at $2.53 had no live offer). A real one can still be checked and bought. |
+| 101 | Supplier stock at the listed price is read when the price list has it (Qogita: "Lowest Priced Offer Inventory"). Less than the suggested buy adds an "Only N in stock" warning. | A $0.61 Revlon offer had 9 units. The rest would cost more. |
+| 102 | Derived fee rate cards are built once per fee file and cached. | Building them per lookup made a 24,000-item run take about 18 minutes; it now takes about one. |

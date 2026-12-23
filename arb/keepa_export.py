@@ -40,12 +40,14 @@ PATTERNS: dict[str, list[str]] = {
     "title": [r"^title$"],
     "brand": [r"^brand$", r"^manufacturer$"],
     "root": [r"^categories: root$", r"^root category$"],
+    "imported": [r"^imported by code$"],          # the code we pasted into Product Viewer
     "upc": [r"^product codes: upc$", r"^upc$"],
     "ean": [r"^product codes: ean$", r"^ean$"],
     "bb_now": [r"^buy box\b[^:]*: current$"],
     "bb_avg90": [r"^buy box\b[^:]*: 90 days avg\.?$"],
     "bb_low90": [r"^buy box\b[^:]*: (lowest|low|min) 90 days$", r"^buy box\b[^:]*: 90 days (lowest|low|min)$"],
     "bb_high90": [r"^buy box\b[^:]*: (highest|high|max) 90 days$", r"^buy box\b[^:]*: 90 days (highest|high|max)$"],
+    "bb_sd90": [r"^buy box\b[^:]*: standard deviation 90 days$"],
     "new_now": [r"^new: current$"],
     "new_avg90": [r"^new: 90 days avg\.?$"],
     "new_low90": [r"^new: (lowest|low|min) 90 days$", r"^new: 90 days (lowest|low|min)$"],
@@ -53,8 +55,9 @@ PATTERNS: dict[str, list[str]] = {
     "rank_now": [r"^sales rank: current$"],
     "rank_avg90": [r"^sales rank: 90 days avg\.?$"],
     "rank_drops30": [r"^sales rank: drops last 30 days$"],
-    "bought": [r"^bought in past month$"],
-    "fba_offers": [r"^count of retrieved live offers: new, fba$", r"^new offer count fba: current$"],
+    "bought": [r"^(monthly sales trends: )?bought in past month$"],
+    "fba_offers": [r"^new fba offer count: current$", r"^count of retrieved live offers: new, fba$",
+                   r"^new offer count fba: current$"],
     "offers": [r"^new offer count: current$", r"^total offer count: current$"],
     "amazon_oos90": [r"^amazon: 90 days oos$", r"^amazon: out of stock percentage 90 days$"],
     "length": [r"^package: length \((cm|mm|in|inch|inches)\)$"],
@@ -63,7 +66,9 @@ PATTERNS: dict[str, list[str]] = {
     "weight": [r"^package: weight \((g|kg|lb|lbs|oz)\)$"],
     "package_quantity": [r"^package: quantity$"],
     "number_of_items": [r"^number of items$"],
-    "hazmat": [r"^hazardous materials$", r"^hazmat$", r"^is hazmat$", r"^dangerous goods$"],
+    "size": [r"^size$"],
+    "hazmat": [r"^is hazmat$", r"^hazmat$", r"^hazardous materials$", r"^dangerous goods$"],
+    "hazmat_type": [r"^hazardous materials$"],
 }
 
 TO_INCHES = {"cm": 1 / 2.54, "mm": 1 / 25.4, "in": 1.0, "inch": 1.0, "inches": 1.0}
@@ -171,13 +176,19 @@ def _row_to_market(asin: str, cell, cols: dict[str, str], cfg: Config, captured_
     source = "buybox"
     today, avg90 = number(cell("bb_now")), number(cell("bb_avg90"))
     low90, high90 = number(cell("bb_low90")), number(cell("bb_high90"))
+    spread = number(cell("bb_sd90"))
     if not avg90 and not today:
-        source = "new"
+        source, spread = "new", None
         today, avg90 = number(cell("new_now")), number(cell("new_avg90"))
         low90, high90 = number(cell("new_low90")), number(cell("new_high90"))
     avg90 = avg90 or today          # no 90-day average in the export: today's price is the best we have
     if not avg90 or avg90 <= 0:
         return None
+    if spread and spread > 0:
+        # Product Viewer exports no 90-day low or high, only the standard deviation: one deviation either side
+        # of the average stands in, so the pessimistic case is more than today's price.
+        low90 = low90 if low90 is not None else round(max(avg90 - spread, 0.01), 2)
+        high90 = high90 if high90 is not None else round(avg90 + spread, 2)
     drop = round(max((avg90 - today) / avg90 * 100.0, 0.0), 1) if today else 0.0
 
     oos = number(cell("amazon_oos90"))
@@ -206,16 +217,18 @@ def _row_to_market(asin: str, cell, cols: dict[str, str], cfg: Config, captured_
 
     hazmat_value = str(cell("hazmat") or "").strip()
     is_hazmat = "hazmat" in cols and hazmat_value.lower() not in NO_VALUES
+    hazmat_type = str(cell("hazmat_type") or "").strip() or hazmat_value
 
     title = str(cell("title") or "")
     root_name = str(cell("root") or "").strip()
     root_id = ROOT_CATEGORY_IDS.get(root_name.lower())
     items, pkg = number(cell("number_of_items")), number(cell("package_quantity"))
+    stated = re.search(r"\(pack of (\d+)\)", str(cell("size") or ""), re.IGNORECASE)
     return MarketData(
         asin=asin,
         title=title,
         brand=str(cell("brand") or ""),
-        upcs=_codes(cell("upc"), cell("ean")),
+        upcs=_codes(cell("imported"), cell("upc"), cell("ean")),
         root_category_id=root_id,
         root_category_name=root_name,
         category_key=detect_category(root_id, title, cfg, root_name),
@@ -235,8 +248,9 @@ def _row_to_market(asin: str, cell, cols: dict[str, str], cfg: Config, captured_
         dims_estimated=estimated,
         number_of_items=int(items) if items and items > 0 else None,
         package_quantity=int(pkg) if pkg and pkg > 0 else None,
+        listing_pack_qty=int(stated.group(1)) if stated and int(stated.group(1)) > 0 else None,
         is_hazmat=is_hazmat,
-        hazmat_type=hazmat_value if is_hazmat else None,
+        hazmat_type=hazmat_type if is_hazmat else None,
         hazmat_checked="hazmat" in cols,
         last_update=captured_at,
         from_upload=True,

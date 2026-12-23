@@ -130,3 +130,14 @@ def test_rescore_fills_the_self_prep_numbers(db_session, cfg, run):
         deal.self_prep_profit, deal.self_prep_roi_pct = 0.0, 0.0
     pipeline.rescore_deals(db_session, cfg, today=TODAY)
     assert all(d.self_prep_roi_pct != 0.0 for d in db_session.scalars(select(Deal)).all())
+
+
+def test_a_run_flags_low_supplier_stock(cfg):
+    from tests.test_filters import market as filter_market
+
+    m = filter_market(monthly_sold=1350)
+    item = ItemInput(code="012345678905", title=m.title, brand=m.brand, each_cost=7.95, stock_units=9)
+    result = analyze_market(item, m, cfg, today=TODAY)
+    assert "low_stock" in {f.key for f in result.flags}
+    plenty = analyze_market(item.model_copy(update={"stock_units": 5000}), m, cfg, today=TODAY)
+    assert "low_stock" not in {f.key for f in plenty.flags}

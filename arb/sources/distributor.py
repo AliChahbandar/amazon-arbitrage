@@ -24,7 +24,7 @@ from ..paths import mappings_dir, uploads_dir
 
 log = logging.getLogger("arb.importer")
 
-FIELDS = ["upc", "asin", "title", "brand", "case_pack", "case_cost", "unit_cost", "moq", "pack_qty"]
+FIELDS = ["upc", "asin", "title", "brand", "case_pack", "case_cost", "unit_cost", "moq", "pack_qty", "stock"]
 
 # Header words used to guess a mapping when none is saved yet.
 SYNONYMS: dict[str, list[str]] = {
@@ -37,6 +37,7 @@ SYNONYMS: dict[str, list[str]] = {
     "unit_cost": ["unit cost", "unit price", "each", "cost", "price", "wholesale", "wholesale price", "net price", "your cost", "each cost"],
     "moq": ["moq", "min order qty", "min cases", "min_cases", "minimum", "minimum order", "min qty", "min order"],
     "pack_qty": ["retail pack", "sell unit qty", "inner qty"],
+    "stock": ["stock", "in stock", "inventory", "qty available", "quantity available", "available qty", "on hand"],
 }
 
 
@@ -46,6 +47,9 @@ class ColumnMapping(BaseModel):
     header_row: int = 0
     columns: dict[str, str | None] = {}
     moq_unit: str = "cases"          # cases | units
+    # The price buys one retail item (one barcode), whatever pack words the product name has. Marketplaces like
+    # Qogita name products "... - Pack of 24" for the carton while pricing a single item.
+    price_is_per_item: bool = False
     notes: str = ""
 
     def column(self, field: str) -> str | None:
@@ -62,6 +66,7 @@ class ParsedItem(BaseModel):
     each_cost: float
     pack_qty: int | None = None
     moq_units: int = 1
+    stock_units: int | None = None
 
 
 class RowError(BaseModel):
@@ -199,8 +204,9 @@ def parse_price_list(path: Path, mapping: ColumnMapping | None = None) -> Import
                     case_pack=case_pack,
                     case_cost=case_cost,
                     each_cost=round(unit, 4),
-                    pack_qty=parse_int(cell("pack_qty")),
+                    pack_qty=parse_int(cell("pack_qty")) or (1 if mapping.price_is_per_item else None),
                     moq_units=max(moq_units, 1),
+                    stock_units=parse_int(cell("stock")),
                 )
             )
         except Exception as exc:  # one bad row never stops the import
@@ -242,6 +248,7 @@ def import_price_list(
                 supplier_id=supplier.id, price_list_id=record.id, source="pricelist", code=item.code,
                 title=item.title, brand=item.brand, case_pack=item.case_pack, case_cost=item.case_cost,
                 each_cost=item.each_cost, pack_qty=item.pack_qty, moq_units=item.moq_units,
+                stock_units=item.stock_units,
             )
         )
     session.add(

@@ -1087,6 +1087,8 @@ RULE_FIELDS: list[tuple[str, str, str, str]] = [
     ("thresholds.fast_seller_monthly_sold", "Fast sellers: bought per month at least", "int", "All sellers together, from Keepa. These products only need the lower ROI and margin below. 0 turns this off."),
     ("thresholds.fast_seller_min_roi_pct", "Fast sellers: minimum ROI (%)", "float", "Never stricter than the normal minimum."),
     ("thresholds.fast_seller_min_margin_pct", "Fast sellers: minimum net margin (%)", "float", ""),
+    ("thresholds.require_sales_estimate", "Must show signs of selling", "bool", "Fails listings where Keepa shows no purchases last month and no sales-rank drops."),
+    ("thresholds.too_good_roi_pct", "Flag deals with ROI of at least (%)", "float", "Usually a wrong pack size, product or price. 0 turns the flag off."),
     ("skip_rules.max_amazon_instock_pct_90d", "Skip if Amazon was in stock more than (% of 90 days)", "float", ""),
     ("skip_rules.max_fba_offers", "Skip if more FBA offers than", "int", ""),
     ("skip_rules.max_price_drop_pct_90d", "Skip if price dropped more than (% vs 90-day average)", "float", ""),

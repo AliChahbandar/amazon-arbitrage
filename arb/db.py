@@ -196,6 +196,7 @@ ADDED_COLUMNS = [
     ("deals", "self_prep_roi_pct", "FLOAT DEFAULT 0"),
     ("deals", "self_prep_pass", "BOOLEAN DEFAULT 0"),
     ("suppliers", "price_includes_shipping", "BOOLEAN DEFAULT 0"),
+    ("supplier_items", "stock_units", "INTEGER"),
 ]
 
 

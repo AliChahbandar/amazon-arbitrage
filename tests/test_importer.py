@@ -105,3 +105,40 @@ def test_watchlist(samples, db_session):
     count, _ = import_watchlist(db_session, samples / "watchlist.csv")
     db_session.flush()
     assert count == 4 and len(db_session.scalars(select(SupplierItem).where(SupplierItem.source == "watchlist")).all()) == 4
+
+
+def test_price_per_item_mapping_ignores_pack_words_in_names(tmp_path):
+    """Qogita prices one barcode. "Pack of 24" in its product name is the carton, not what the price buys."""
+    path = tmp_path / "qogita.csv"
+    path.write_text("GTIN,Name,Price,Unit\n"
+                    "0073010280120,Tampax Cardboard Tampons Regular - Pack of 24,4.15,5\n"
+                    "0695645066018,Mr. Pumice PUMI Bar Medium Grit - 24 Pack,1.06,24\n", encoding="utf-8")
+    columns = {"upc": "GTIN", "title": "Name", "unit_cost": "Price", "moq": "Unit"}
+    per_item = parse_price_list(path, ColumnMapping(columns=columns, moq_unit="units", price_is_per_item=True))
+    assert [i.pack_qty for i in per_item.items] == [1, 1]
+    plain = parse_price_list(path, ColumnMapping(columns=columns, moq_unit="units"))
+    assert [i.pack_qty for i in plain.items] == [None, None]
+
+
+def test_the_qogita_mapping_prices_one_item():
+    assert load_mapping("qogita").price_is_per_item is True
+
+
+def test_stock_at_the_price_is_read_when_mapped(tmp_path):
+    path = tmp_path / "qogita.csv"
+    path.write_text("GTIN,Name,Price,Unit,Stock\n0309978695516,Revlon ColorSilk 51 Light Brown,0.61,9,9\n"
+                    "0073010280120,Tampax Cardboard,4.15,5,\n", encoding="utf-8")
+    columns = {"upc": "GTIN", "title": "Name", "unit_cost": "Price", "moq": "Unit", "stock": "Stock"}
+    items = parse_price_list(path, ColumnMapping(columns=columns, moq_unit="units")).items
+    assert [i.stock_units for i in items] == [9, None]
+    assert load_mapping("qogita").column("stock") == "Lowest Priced Offer Inventory"
+
+
+def test_stock_is_stored_with_the_item(tmp_path, db_session):
+    path = tmp_path / "stock.csv"
+    path.write_text("UPC,Name,Price,Stock\n0309978695516,Revlon ColorSilk,0.61,9\n", encoding="utf-8")
+    supplier = get_or_create_supplier(db_session, "Stock Test")
+    columns = {"upc": "UPC", "title": "Name", "unit_cost": "Price", "stock": "Stock"}
+    import_price_list(db_session, supplier, path, ColumnMapping(columns=columns, moq_unit="units"), keep_copy=False)
+    item = db_session.scalars(select(SupplierItem).where(SupplierItem.supplier_id == supplier.id)).one()
+    assert item.stock_units == 9

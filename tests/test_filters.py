@@ -237,3 +237,48 @@ def test_passing_on_the_fast_seller_bar_is_flagged(cfg):
     assert flag.key == "fast_seller_bar" and flag.level == "info"
     assert "1,350 bought a month" in flag.detail
     assert fast_seller_flag(m, econ_for(cfg, m, unit_cost=9.0), bars(cfg)) is None          # clears the normal bar anyway
+
+
+# ---- accuracy: no sign of sales, too good to be true ----
+
+def test_a_listing_with_no_sign_of_sales_fails_when_required(cfg):
+    m = market(monthly_sold=None)
+    econ = econ_for(cfg, m)
+    assert evaluate(m, econ, cfg.rules)[0] == "pass"                           # off unless set
+    status, reasons = evaluate(m, econ, bars(cfg, require_sales_estimate=True))
+    assert status == "fail"
+    assert any(r.startswith("No sign it sells") for r in reasons)
+    assert evaluate(market(monthly_sold=40), econ, bars(cfg, require_sales_estimate=True))[0] == "pass"
+
+
+def test_self_prep_also_needs_a_sign_of_sales(cfg):
+    from arb.scoring import self_prep_passes
+
+    m = market(monthly_sold=None)
+    econ = econ_for(cfg, m)
+    assert self_prep_passes("fail", econ, bars(cfg), m) is True
+    assert self_prep_passes("fail", econ, bars(cfg, require_sales_estimate=True), m) is False
+
+
+def test_a_deal_that_looks_too_good_is_flagged(cfg):
+    from arb.scoring import too_good_flag
+
+    m = market()
+    cheap = econ_for(cfg, m, unit_cost=2.0)
+    assert cheap.base.roi_pct >= 200
+    flag = too_good_flag(cheap, bars(cfg, too_good_roi_pct=200.0))
+    assert flag.key == "too_good" and flag.level == "warn" and "pack" in flag.detail
+    assert too_good_flag(econ_for(cfg, m), bars(cfg, too_good_roi_pct=200.0)) is None       # an ordinary deal
+    assert too_good_flag(cheap, bars(cfg, too_good_roi_pct=0.0)) is None                    # 0 = off
+
+
+def test_supplier_stock_below_the_suggested_buy_is_flagged(cfg):
+    from arb.scoring import QuantityPlan, low_stock_flag
+
+    plan = QuantityPlan(qty_low=30, qty_high=40, min_order_units=6)
+    flag = low_stock_flag(9, 1.0, plan)
+    assert flag.key == "low_stock" and flag.label == "Only 9 in stock"
+    assert "9 available at this price" in flag.detail
+    assert low_stock_flag(12, 6.0, plan).detail.startswith("Only 12 available at this price, enough for 2 Amazon units")
+    assert low_stock_flag(500, 1.0, plan) is None
+    assert low_stock_flag(None, 1.0, plan) is None

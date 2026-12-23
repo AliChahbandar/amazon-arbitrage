@@ -114,10 +114,28 @@ def price_band_index(price: float, fees: dict[str, Any]) -> int:
 
 
 # ------------------------------------------------------------ rate cards
+# Built cards per fee file, so a derived card is worked out once instead of on every lookup (hundreds per
+# product). Keyed by the fee dict's id; the dict itself is kept with its cards so that id cannot be reused.
+_CARD_CACHE: dict[int, tuple[dict[str, Any], dict[str, dict[str, Any]]]] = {}
+_CARD_CACHE_SIZE = 8
+
+
 def _resolve_card(card: dict[str, Any], fees: dict[str, Any]) -> dict[str, Any]:
-    """Turn a `derived_from` + `uplift` card into a full card."""
+    """Turn a `derived_from` + `uplift` card into a full card. The result is shared: do not change it."""
     if "derived_from" not in card:
         return card
+    held = _CARD_CACHE.get(id(fees))
+    if held is None or held[0] is not fees:
+        if len(_CARD_CACHE) >= _CARD_CACHE_SIZE:
+            _CARD_CACHE.pop(next(iter(_CARD_CACHE)))
+        held = _CARD_CACHE[id(fees)] = (fees, {})
+    built = held[1].get(card["id"])
+    if built is None:
+        built = held[1][card["id"]] = _build_card(card, fees)
+    return built
+
+
+def _build_card(card: dict[str, Any], fees: dict[str, Any]) -> dict[str, Any]:
     base = next(c for c in fees["fulfillment_rate_cards"] if c["id"] == card["derived_from"])
     out = copy.deepcopy(base)
     out.update({k: v for k, v in card.items() if k not in {"derived_from", "uplift"}})

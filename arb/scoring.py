@@ -271,7 +271,33 @@ def evaluate(market: MarketData, econ: DealEconomics, rules: Rules) -> tuple[str
         fail.append(f"Net margin {base.margin_pct:.1f}% is under {bar.min_margin_pct:g}%{bar.note}.")
     if t.require_pessimistic_profit and econ.pessimistic.net_profit <= 0:
         fail.append(f"Loses ${abs(econ.pessimistic.net_profit):.2f} per unit in the pessimistic case.")
+    if t.require_sales_estimate and not market.monthly_sold:
+        fail.append("No sign it sells: Keepa shows no purchases last month and no sales-rank drops.")
     return ("fail", fail) if fail else ("pass", [])
+
+
+def too_good_flag(econ: DealEconomics, rules: Rules) -> Flag | None:
+    """Wholesale returns this high usually mean the numbers compare different things."""
+    limit = rules.thresholds.too_good_roi_pct
+    if not limit or econ.base.roi_pct < limit:
+        return None
+    return Flag(key="too_good", label="Looks too good", level="warn",
+                detail=f"ROI {econ.base.roi_pct:.0f}%. That usually means a different pack size, a different product "
+                       "or an old supplier price. Check the supplier's offer and the Amazon listing before ordering.")
+
+
+def low_stock_flag(stock_units: int | None, multiplier: float, plan: QuantityPlan) -> Flag | None:
+    """The supplier has fewer units at this price than the suggested buy."""
+    if stock_units is None:
+        return None
+    available = int(stock_units // max(multiplier, 1e-9))
+    need = max(plan.qty_low, plan.min_order_units)
+    if available >= need:
+        return None
+    wanted = f"a suggested {plan.qty_low} to {plan.qty_high}" if plan.qty_low else f"a minimum order of {plan.min_order_units}"
+    return Flag(key="low_stock", label=f"Only {stock_units} in stock", level="warn",
+                detail=f"Only {stock_units} available at this price, enough for {available} Amazon units against {wanted}. "
+                       "More would cost more or come from another offer.")
 
 
 def self_prep_passes(status: str, econ: DealEconomics, rules: Rules, market: MarketData) -> bool:
@@ -281,6 +307,8 @@ def self_prep_passes(status: str, econ: DealEconomics, rules: Rules, market: Mar
         return False
     t = rules.thresholds
     bar = bar_for(market, rules)
+    if t.require_sales_estimate and not market.monthly_sold:
+        return False
     if s.net_profit < t.min_net_profit or s.roi_pct < bar.min_roi_pct or s.margin_pct < bar.min_margin_pct:
         return False
     if t.require_pessimistic_profit:

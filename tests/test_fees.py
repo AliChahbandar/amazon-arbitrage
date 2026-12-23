@@ -144,3 +144,28 @@ def test_every_fee_block_has_a_source_and_date(cfg):
     assert all(row["source_url"] and row["checked"] for row in rows)
     assert any(row["estimated"] for row in rows)                     # the 2027 card is flagged as an estimate
     assert all(row["stale"] for row in F.audit_fees(cfg.fees, today=dt.date(2027, 6, 1)))
+
+
+def test_a_derived_rate_card_is_built_once(cfg, monkeypatch):
+    """Every product needs hundreds of fee lookups; rebuilding the derived (peak) card each time made a
+    10,000-product run take a quarter of an hour."""
+    derived = next(c for c in cfg.fees["fulfillment_rate_cards"] if "derived_from" in c)
+    day = F._as_date(derived["effective_from"])
+    first = F.rate_card_for(day, cfg.fees)
+    calls, real = [], F.copy.deepcopy
+    monkeypatch.setattr(F.copy, "deepcopy", lambda obj, *a: calls.append(1) or real(obj, *a))
+    for _ in range(50):
+        assert F.rate_card_for(day, cfg.fees) == first
+    assert calls == []
+
+
+def test_a_changed_fee_file_is_not_served_from_the_cache(cfg):
+    import copy
+
+    derived = next(c for c in cfg.fees["fulfillment_rate_cards"] if "derived_from" in c)
+    day = F._as_date(derived["effective_from"])
+    before = F.rate_card_for(day, cfg.fees)
+    changed = copy.deepcopy(cfg.fees)
+    next(c for c in changed["fulfillment_rate_cards"] if c["id"] == derived["id"])["uplift"]["small_standard"] = [9, 9, 9]
+    after = F.rate_card_for(day, changed)
+    assert after["small_standard"][0]["fees"] != before["small_standard"][0]["fees"]

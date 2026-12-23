@@ -115,3 +115,66 @@ def test_an_export_without_asins_or_prices_is_refused(cfg, tmp_path):
     with pytest.raises(KeepaExportError) as err:
         parse_keepa_export(path, cfg, captured_at=CAPTURED)
     assert "ASIN" in str(err.value) and "price" in str(err.value)
+
+
+# Column names exactly as Keepa's Product Viewer exported them on 2026-12-23 (values below are made up).
+REAL_HEADERS = [
+    "Locale", "Image", "Title", "Sales Rank: Current", "Sales Rank: 90 days avg.", "Sales Rank: Drops last 30 days",
+    "Monthly Sales Trends: Bought in past month", "Buy Box: Current", "Buy Box: 90 days avg.", "Buy Box: 90 days OOS",
+    "Buy Box: Buy Box Seller", "Buy Box: % Amazon 90 days", "Buy Box: Standard Deviation 90 days", "Amazon: Current",
+    "Amazon: 90 days OOS", "New: Current", "New: 90 days avg.", "FBA Pick&Pack Fee", "Referral Fee %",
+    "Total Offer Count", "New Offer Count: Current", "New FBA Offer Count: Current", "New FBM Offer Count: Current",
+    "Categories: Root", "ASIN", "Imported by Code", "Product Codes: UPC", "Product Codes: EAN", "Product Codes: GTIN",
+    "Brand", "Number of Items", "Package: Dimension (cm\N{SUPERSCRIPT THREE})", "Package: Length (cm)",
+    "Package: Width (cm)", "Package: Height (cm)", "Package: Weight (g)", "Package: Quantity", "Hazardous Materials",
+    "Is HazMat",
+]
+
+REAL_ROW = {
+    "Locale": "com", "Title": "Body Butter 4.4 oz", "Sales Rank: Current": "1118", "Sales Rank: 90 days avg.": "1679",
+    "Sales Rank: Drops last 30 days": "41", "Monthly Sales Trends: Bought in past month": "600", "Buy Box: Current": "7.73",
+    "Buy Box: 90 days avg.": "8.50", "Buy Box: 90 days OOS": "0 %", "Buy Box: Standard Deviation 90 days": "0.90",
+    "Amazon: 90 days OOS": "100 %", "New: Current": "7.73", "New: 90 days avg.": "8.42", "Total Offer Count": "8",
+    "New Offer Count: Current": "8", "New FBA Offer Count: Current": "2", "New FBM Offer Count: Current": "6",
+    "Categories: Root": "Beauty & Personal Care", "ASIN": "B004KU9PN4", "Imported by Code": "0000001018158",
+    "Product Codes: UPC": "010181000058, 698798480107", "Product Codes: EAN": "0010181000058", "Brand": "Example",
+    "Number of Items": "1", "Package: Length (cm)": "16.1", "Package: Width (cm)": "6.3", "Package: Height (cm)": "2.4",
+    "Package: Weight (g)": "130", "Package: Quantity": "1", "Hazardous Materials": "", "Is HazMat": "no",
+}
+
+
+def test_reads_keepas_real_column_names(cfg, tmp_path):
+    aerosol = {**REAL_ROW, "ASIN": "B000AEROSL", "Is HazMat": "yes", "Hazardous Materials": "Flammable aerosol",
+               "Imported by Code": "0012345678905"}
+    parsed = parse_keepa_export(write_export(tmp_path / "real.csv", [REAL_ROW, aerosol], REAL_HEADERS), cfg,
+                                captured_at=CAPTURED)
+    assert not {"bought", "fba_offers", "hazmat", "imported"} & set(parsed.missing)
+    m = by_asin(parsed)["B004KU9PN4"]
+    assert m.monthly_sold == 600 and "bought in past month" in m.monthly_sold_source
+    assert (m.fba_offers, m.total_offers) == (2, 8)
+    assert m.hazmat_checked and not m.is_hazmat
+    assert m.upcs[0] == "0000001018158"                        # the code we pasted in comes first
+    assert m.amazon_instock_pct_90 == 0.0
+    hazmat = by_asin(parsed)["B000AEROSL"]
+    assert hazmat.is_hazmat and hazmat.hazmat_type == "Flammable aerosol"
+
+
+def test_the_90_day_low_is_estimated_from_the_spread(cfg, tmp_path):
+    """Keepa's export has no 90-day low, only the Buy Box standard deviation. One deviation under the average
+    stands in for it, so the pessimistic case is not simply today's price."""
+    parsed = parse_keepa_export(write_export(tmp_path / "real.csv", [REAL_ROW], REAL_HEADERS), cfg, captured_at=CAPTURED)
+    m = parsed.products[0]
+    assert m.price_low90 == pytest.approx(7.60)                  # 8.50 - 0.90
+    assert m.price_high90 == pytest.approx(9.40)
+    no_spread = {**REAL_ROW, "Buy Box: Standard Deviation 90 days": "-"}
+    plain = parse_keepa_export(write_export(tmp_path / "plain.csv", [no_spread], REAL_HEADERS), cfg, captured_at=CAPTURED)
+    assert plain.products[0].price_low90 is None
+
+
+def test_amazons_own_pack_size_is_read(cfg, tmp_path):
+    headers = REAL_HEADERS + ["Size"]
+    six = {**REAL_ROW, "ASIN": "B08W24PYQS", "Size": "2 Ounce (Pack of 6)"}
+    one = {**REAL_ROW, "Size": "12 Fl Oz (Pack of 1)"}
+    parsed = by_asin(parse_keepa_export(write_export(tmp_path / "size.csv", [six, one], headers), cfg, captured_at=CAPTURED))
+    assert parsed["B08W24PYQS"].listing_pack_qty == 6
+    assert parsed["B004KU9PN4"].listing_pack_qty == 1

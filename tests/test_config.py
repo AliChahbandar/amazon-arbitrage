@@ -26,6 +26,7 @@ def test_live_config_loads_and_is_complete():
     assert (t.min_net_profit, t.min_roi_pct, t.min_margin_pct) == (0, 25, 12)
     assert (t.fast_seller_monthly_sold, t.fast_seller_min_roi_pct, t.fast_seller_min_margin_pct) == (1000, 20, 10)
     assert cfg.costs.sales_tax.has_resale_certificate is True
+    assert t.require_sales_estimate is True and t.too_good_roi_pct == 200
     assert cfg.rules.skip_rules.max_fba_offers == 15 and cfg.rules.spend_filter.enabled is False
 
 

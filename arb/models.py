@@ -133,6 +133,7 @@ class SupplierItem(Base):
     each_cost: Mapped[float] = mapped_column(Float)                        # cost of one supplier unit
     pack_qty: Mapped[int | None] = mapped_column(Integer, nullable=True)   # retail units inside one supplier unit
     moq_units: Mapped[int] = mapped_column(Integer, default=1)
+    stock_units: Mapped[int | None] = mapped_column(Integer, nullable=True)  # available at this price, if listed
     notes: Mapped[str] = mapped_column(String(400), default="")
     created_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow)
     supplier: Mapped[Supplier] = relationship()

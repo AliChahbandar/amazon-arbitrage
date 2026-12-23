@@ -30,8 +30,8 @@ from .models import Deal, Run, Supplier, SupplierItem, utcnow
 from .paths import data_dir
 from .packsize import PackResolution, pack_adjusted_unit_cost, resolve_pack
 from .scoring import (
-    Flag, QuantityPlan, build_flags, evaluate, fast_seller_flag, my_share_of_sales, score_deal, self_prep_passes,
-    suggest_quantity,
+    Flag, QuantityPlan, build_flags, evaluate, fast_seller_flag, low_stock_flag, my_share_of_sales, score_deal,
+    self_prep_passes, suggest_quantity, too_good_flag,
 )
 from .settings import get_env
 from .sources.base import MarketSource, get_market_source
@@ -51,6 +51,7 @@ class ItemInput(BaseModel):
     pack_qty: int | None = None
     is_sample: bool = False
     price_includes_shipping: bool = False
+    stock_units: int | None = None      # supplier units available at this price, when the price list says
 
 
 class DealResult(BaseModel):
@@ -99,6 +100,7 @@ def analyze_market(item: ItemInput, market: MarketData, cfg: Config, today: dt.d
     pack = resolve_pack(
         item.title, market.title, keepa_number_of_items=market.number_of_items,
         keepa_package_quantity=market.package_quantity, supplier_pack_qty=item.pack_qty,
+        listing_pack_qty=market.listing_pack_qty,
     )
     unit_cost = pack_adjusted_unit_cost(item.each_cost, pack)
 
@@ -127,6 +129,7 @@ def analyze_market(item: ItemInput, market: MarketData, cfg: Config, today: dt.d
     status, reasons = evaluate(market, econ, cfg.rules)
     if status == "pass" and (fast := fast_seller_flag(market, econ, cfg.rules)):
         flags.append(fast)
+    flags.extend(f for f in (too_good_flag(econ, cfg.rules), low_stock_flag(item.stock_units, pack.multiplier, plan)) if f)
     score, parts = score_deal(market, econ, plan, cfg.rules)
     return DealResult(
         item=item, market=market, pack=pack, econ=econ, plan=plan, flags=flags, status=status, reasons=reasons,
@@ -202,6 +205,7 @@ def _item_input(item: SupplierItem, supplier: Supplier, is_sample: bool) -> Item
         supplier_id=supplier.id, supplier_name=supplier.name, code=item.code, title=item.title, brand=item.brand,
         each_cost=item.each_cost, case_pack=item.case_pack or 1, moq_units=item.moq_units or 1,
         pack_qty=item.pack_qty, is_sample=is_sample, price_includes_shipping=bool(supplier.price_includes_shipping),
+        stock_units=item.stock_units,
     )
 
 

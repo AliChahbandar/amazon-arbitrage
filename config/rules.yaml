@@ -18,6 +18,8 @@ thresholds:
   fast_seller_monthly_sold: 1000    # bought a month, all sellers (Keepa); these only need the bar below. 0 = off
   fast_seller_min_roi_pct: 20.0
   fast_seller_min_margin_pct: 10.0
+  require_sales_estimate: true      # fail listings with no purchases last month and no sales-rank drops
+  too_good_roi_pct: 200.0           # flag "Looks too good": usually a wrong pack, product or price. 0 = off
 
 skip_rules:                       # a deal that trips one of these is marked "skip", never deleted
   max_amazon_instock_pct_90d: 30.0  # Amazon itself in stock more than this share of the last 90 days

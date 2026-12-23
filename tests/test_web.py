@@ -252,7 +252,7 @@ def test_settings_validation_rejects_bad_weights(signed_in, session_dirs):
             "buy_quantity.weeks_of_stock_min": "6", "buy_quantity.weeks_of_stock_max": "8", "spend_filter.max_min_order_cost": "3000",
             "planner.max_weeks_of_stock": "26", "planner.concentration_warning_pct": "50", "keepa_upload.max_age_days": "7",
             "thresholds.fast_seller_monthly_sold": "0", "thresholds.fast_seller_min_roi_pct": "20",
-            "thresholds.fast_seller_min_margin_pct": "10",
+            "thresholds.fast_seller_min_margin_pct": "10", "thresholds.too_good_roi_pct": "0",
             "weight_margin": "90", "weight_roi": "30",
             "weight_velocity": "15", "weight_competition": "12.5", "weight_stability": "12.5", "csrf_token": csrf}
     response = signed_in.post("/settings/rules", data=form)

@@ -88,3 +88,25 @@ def test_supplier_multipack_against_single_listing_is_flagged():
 def test_explicit_supplier_pack_quantity_wins():
     r = resolve_pack("SOAP BARS", "Acme Soap Bar 4 oz (Pack of 6)", supplier_pack_qty=3)
     assert r.multiplier == 2.0
+
+
+@pytest.mark.parametrize("supplier_title, amazon_title, multiplier", [
+    ("Tampax Cardboard Tampons Regular Absorbency - Pack of 24", "Tampax Cardboard Tampons, 20 Count, Pack of 4", 4),
+    ("Mr. Pumice PUMI Bar Medium Grit - Assorted Colors - 24 Pack", "Mr. Pumice PUMI Bar Medium Grit 24 Pack Display", 24),
+    ("Bigen Permanent Powder Hair Color Dark Auburn 6 Pack 0.21 Ounce", "#37 Dark Auburn Bigen Permanent Powder - 6 Pack", 6),
+    ("Vaseline Cocoa Shimmer Jelly Stick 1.4 Oz - Pack of 12", "Vaseline Cocoa Shimmer Jelly Stick 3-Pack", 3),
+])
+def test_a_price_for_one_item_is_never_divided_by_pack_words(supplier_title, amazon_title, multiplier):
+    pack = resolve_pack(supplier_title, amazon_title, supplier_pack_qty=1)
+    assert pack.multiplier == multiplier and pack.needs_bundling
+
+
+def test_amazons_stated_pack_beats_a_pieces_count_in_the_title():
+    # Amazon's size field says "(Pack of 6)"; the title's "(6 Pieces)" alone would read as one item of 6 pieces
+    title = "Got2B Glued Blasting Freeze Spray 2 Ounce (6 Pieces)"
+    pack = resolve_pack("Got2B Glued Blasting Freeze Hair Spray - Pack of 6", title, keepa_number_of_items=6,
+                        supplier_pack_qty=1, listing_pack_qty=6)
+    assert pack.multiplier == 6 and not pack.ambiguous and "(Pack of 6)" in pack.reason
+    one_set = resolve_pack("Speed O Guide 8 Piece Universal Clipper Comb", "8pc Speed O Guide Clipper Comb (8 Pieces)",
+                           keepa_number_of_items=8, supplier_pack_qty=1, listing_pack_qty=1)
+    assert one_set.multiplier == 1
