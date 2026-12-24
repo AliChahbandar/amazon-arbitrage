@@ -141,8 +141,10 @@ spend_filter:                     # optional: hide deals whose minimum order cos
   presets: [1000, 3000, 5000]
 
 planner:
-  max_weeks_of_stock: 26          # the planner may go past 8 weeks if the money is still best spent there
+  max_weeks_of_stock: 8           # most weeks of stock the planner buys of one item (it can be changed on the planner page)
   concentration_warning_pct: 50   # show a risk note when one item takes more than this share of spend
+  max_share_per_item_pct: 40      # What to buy puts at most this share of the money into one item
+  min_bought_per_month: 100       # What to buy starts at items bought at least this often a month on Amazon (all sellers)
 
 scoring:
   # Score = sum(weight x component), each component scaled 0-1. Weights must add to 100.

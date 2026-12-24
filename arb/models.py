@@ -68,6 +68,7 @@ class Supplier(Base):
     is_sample: Mapped[bool] = mapped_column(Boolean, default=False)
     is_seed: Mapped[bool] = mapped_column(Boolean, default=False)
     price_includes_shipping: Mapped[bool] = mapped_column(Boolean, default=False)   # e.g. Qogita: delivered price
+    product_url: Mapped[str] = mapped_column(String(300), default="")   # link to one product; {code} = its barcode
 
     status: Mapped[str] = mapped_column(String(30), default="not_contacted", index=True)
     follow_up_date: Mapped[dt.date | None] = mapped_column(Date, nullable=True)
@@ -173,6 +174,18 @@ class KeepaCode(Base):
     asin: Mapped[str] = mapped_column(ForeignKey("keepa_snapshots.asin"), index=True)
 
 
+class ListingCheck(Base):
+    """Amazon's own answer to "may our seller account list this ASIN in New condition?" (SP-API Listings
+    Restrictions). Kept for a day so the hourly runs do not ask again for every deal."""
+
+    __tablename__ = "listing_checks"
+    asin: Mapped[str] = mapped_column(String(12), primary_key=True)
+    verdict: Mapped[str] = mapped_column(String(12), default="")          # sell | apply | blocked
+    reasons: Mapped[Any] = mapped_column(JSON, default=list)              # Amazon's own wording
+    apply_url: Mapped[str] = mapped_column(String(500), default="")       # Seller Central "Apply to sell" link
+    checked_at: Mapped[dt.datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+
 class Run(Base):
     __tablename__ = "runs"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -185,6 +198,7 @@ class Run(Base):
     deals_pass: Mapped[int] = mapped_column(Integer, default=0)
     not_found: Mapped[int] = mapped_column(Integer, default=0)
     new_pass: Mapped[int] = mapped_column(Integer, default=0)   # deals that started passing in this run
+    not_sellable: Mapped[int] = mapped_column(Integer, default=0)   # left out: Amazon says our account can't sell them
     errors: Mapped[Any] = mapped_column(JSON, default=list)
 
 

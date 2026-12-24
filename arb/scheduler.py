@@ -200,6 +200,20 @@ class Scheduler:
                 self.running = False
         return True
 
+    def run_soon(self) -> bool:
+        """Start a run in the background straight away, e.g. after an upload, so new items are priced and checked
+        on Amazon without anyone pressing Run. False when runs are off by env (tests) or one is already going."""
+        if scheduler_disabled_by_env() or self.running:
+            return False
+        threading.Thread(target=self._run_soon, name="arb-run-after-upload", daemon=True).start()
+        return True
+
+    def _run_soon(self) -> None:
+        try:
+            self.run_once()
+        except Exception:  # pragma: no cover - run_once already logs its own failures
+            log.exception("Run after upload failed")
+
     def status(self, session, cfg: Config) -> dict[str, Any]:
         """What the dashboard shows about automatic runs."""
         schedule = cfg.rules.schedule

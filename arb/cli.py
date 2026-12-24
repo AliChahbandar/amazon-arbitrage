@@ -73,6 +73,7 @@ def run(
         typer.echo(
             f"\nRun {result.id} ({result.source}): {result.items_total} supplier items, {result.deals_total} deals, "
             f"{result.deals_pass} pass, {result.not_found} not found on Amazon, {len(result.errors)} problems."
+            + (f" {result.not_sellable} left out: Amazon says our account can't sell them." if result.not_sellable else "")
         )
         for problem in result.errors[:10]:
             typer.secho(f"  ! {problem}", fg=typer.colors.YELLOW)

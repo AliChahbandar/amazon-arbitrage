@@ -1,51 +1,73 @@
 {% extends "base.html" %}
-{% block title %}Order planner{% endblock %}
+{% block title %}What to buy{% endblock %}
 {% block content %}
-<div class="pagehead"><div><h1>Order planner</h1><p>Type an amount and see the best way to spend it. Nothing is capped and nothing is split on purpose: if one deal is the best use of the money, that is the plan.</p></div></div>
+{% set warn_help = {
+  'Hazmat': 'Amazon treats it as dangerous goods; it may need Amazon’s approval before FBA accepts it.',
+  'Gated brand': 'Amazon usually makes new sellers apply before they can sell this brand.',
+  'Fuzzy match': 'The supplier’s title and Amazon’s title differ. Open both links and check it is the same product and size.',
+} %}
+<div class="pagehead"><div><h1>What to buy</h1><p>Type what you are willing to spend. The app picks products Amazon customers buy often, then the ones that make the most money, with at most {{ weeks|round(0)|int }} weeks of stock and {{ max_share|round(0)|int }}% of the money in any one item. Each one links to the supplier and to Amazon.</p></div></div>
+
 <form class="panel row" method="get" action="/planner">
-  <div class="field" style="margin:0"><label for="amount">Amount to spend ($)</label><input id="amount" name="amount" type="text" inputmode="decimal" value="{{ amount }}" size="10" placeholder="3000" autofocus></div>
-  <div class="field" style="margin:0"><label for="include">Choose from</label><select id="include" name="include"><option value="pass" {{ 'selected' if include == 'pass' }}>All passing deals</option><option value="approved" {{ 'selected' if include == 'approved' }}>Only deals we approved</option></select></div>
-  <button class="btn btn-primary">Plan this order</button>
-  <span class="small muted">Quick amounts: {% for preset in [1000, 3000, 5000, 10000] %}<a href="/planner?amount={{ preset }}&amp;include={{ include }}">{{ preset|money(0) }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</span>
+  <div class="field" style="margin:0"><label for="amount">I want to spend ($)</label><input id="amount" name="amount" type="text" inputmode="decimal" value="{{ amount }}" size="10" placeholder="2000" autofocus></div>
+  <div class="field" style="margin:0"><label for="min_bought">Bought at least (a month on Amazon)</label><input id="min_bought" name="min_bought" type="text" inputmode="numeric" value="{{ min_bought or '' }}" size="7" placeholder="any"></div>
+  <div class="field" style="margin:0"><label for="include">Pick from</label><select id="include" name="include">{% for key, label in pools.items() %}<option value="{{ key }}" {{ 'selected' if include == key }}>{{ label }}{% if key == 'checked' %} ({{ checked_count }}){% endif %}</option>{% endfor %}</select></div>
+  <button class="btn btn-primary">Show me what to buy</button>
+  <details class="more"><summary>More</summary><div class="more-body">
+    <label>Most weeks of stock per item <input name="weeks" type="text" inputmode="numeric" value="{{ weeks|round(0)|int }}" size="4"></label>
+    <label>Most of the money in one item (%) <input name="share" type="text" inputmode="numeric" value="{{ max_share|round(0)|int }}" size="4"></label>
+    <span class="small muted">More weeks or a higher share puts more money into each item; it takes longer to sell and more rides on one product.</span>
+  </div></details>
 </form>
 {% if error %}<div class="notice notice-bad" style="margin-top:14px" role="alert">{{ error }}</div>{% endif %}
 
 {% if plan %}
-<dl class="ledger" style="margin-top:16px">
-  <div><dt>Total spend, freight and prep included</dt><dd class="figure-xl">{{ plan.total_spend|money(0) }}</dd><div class="sub">{{ plan.unspent|money(0) }} of {{ plan.budget|money(0) }} left over</div></div>
-  <div><dt>Expected profit</dt><dd class="figure-xl pos">{{ plan.expected_profit|money(0) }}</dd><div class="sub">{{ plan.roi_pct|pct }} ROI, {{ plan.margin_pct|pct(1) }} net margin</div></div>
-  <div><dt>If it goes badly</dt><dd class="figure-xl {{ 'neg' if plan.pessimistic_profit < 0 else '' }}">{{ plan.pessimistic_profit|money(0) }}</dd><div class="sub">low prices and half the sales speed</div></div>
-  <div><dt>Time to sell it all</dt><dd class="figure-xl">{{ plan.weeks_to_sell_all|num(1) }} <span style="font-size:18px">weeks</span></dd><div class="sub">average {{ plan.avg_weeks_to_sell|num(1) }} weeks, weighted by spend</div></div>
-</dl>
-{% for n in plan.notes %}<div class="notice notice-warn">{{ n }}</div>{% endfor %}
+  {% if include == 'pass' %}<div class="notice notice-warn" style="margin-top:14px">These include deals nobody has checked by hand. The highest returns are often mistakes (wrong product, sold out, a pricing error), so open both links before buying.</div>{% endif %}
+  {% if not plan.lines and too_slow %}<div class="notice notice-warn" style="margin-top:14px">None of these deals sells {{ min_bought|num }} or more a month. Lower "Bought at least", or pick "All passing deals".</div>{% endif %}
+  {% if include == 'checked' and not checked_count %}<div class="notice notice-warn" style="margin-top:14px">No deals are marked Watching or Approved yet. Mark the ones you like on the <a href="/">Deals</a> page, or pick "All passing deals".</div>{% endif %}
+  {% if too_slow %}<p class="small muted" style="margin:10px 0 0">{{ too_slow }} deal{{ 's' if too_slow != 1 }} left out because Amazon customers buy {{ 'them' if too_slow != 1 else 'it' }} fewer than {{ min_bought|num }} times a month. Lower "Bought at least" to include {{ 'them' if too_slow != 1 else 'it' }}.</p>{% endif %}
+  {% for n in plan.notes if 'carries a warning' not in n and 'weeks of stock' not in n %}<div class="notice notice-warn" style="margin-top:10px">{{ n }}</div>{% endfor %}
 
-{% if plan.lines %}
-<div class="tablewrap">
-<table>
-  <thead><tr><th>Buy</th><th class="r">Units</th><th class="r">Spend</th><th>Share of the money</th><th class="r">Profit / unit</th><th class="r">Expected profit</th><th class="r">If it goes badly</th><th class="r">ROI</th><th class="r">Weeks to sell</th></tr></thead>
-  <tbody>
-  {% for l in plan.lines %}
-    <tr>
-      <td><div class="deal-title">{{ l.title }}</div><div class="deal-meta">{{ cfg.categories.get(l.category_key, {}).get('label', l.category_key) }}, from {{ l.supplier_name }}</div>{% if l.weeks_of_stock_flag or l.warnings %}<div class="chips">{% for w in l.warnings %}<span class="chip chip-danger">{{ w }}</span>{% endfor %}{% if l.weeks_of_stock_flag %}<span class="chip chip-warn">{{ l.weeks_of_stock_flag }}</span>{% endif %}</div>{% endif %}</td>
-      <td class="r num">{{ l.units|num }}<div class="deal-meta">{{ l.cases|num(0) }} cases</div></td>
-      <td class="r"><span class="figure">{{ l.spend|money(0) }}</span></td>
-      <td style="min-width:130px"><div class="meter"><i style="width:{{ l.share_of_spend_pct }}%"></i></div><div class="deal-meta num">{{ l.share_of_spend_pct|pct }}</div></td>
-      <td class="r num">{{ l.profit_per_unit|money }}</td>
-      <td class="r num pos">{{ l.expected_profit|money(0) }}</td>
-      <td class="r num {{ 'neg' if l.pessimistic_profit < 0 else '' }}">{{ l.pessimistic_profit|money(0) }}</td>
-      <td class="r num">{{ l.roi_pct|pct }}</td>
-      <td class="r num">{{ l.weeks_to_sell|num(1) }}</td>
-    </tr>
-  {% endfor %}
-  </tbody>
-</table>
-</div>
-{% if plan.best_single and plan.lines|length > 1 %}
-<p class="small muted" style="margin-top:10px">For comparison, putting it all into the single best deal ({{ plan.best_single.title[:70] }}) would spend {{ plan.best_single.spend|money(0) }} and make {{ plan.best_single.expected_profit|money(0) }}, against {{ plan.expected_profit|money(0) }} for this plan.</p>
-{% endif %}
-<p class="small muted">Spend is landed cost: product, sales tax if any, freight to the prep center, prep fees, shipping to Amazon and the inbound placement fee. Amazon's selling fees come out of the sale and are already inside the profit figures. This is a plan only; nothing is ordered.</p>
-{% endif %}
+  {% if plan.lines %}
+  <p class="lead" style="margin:18px 0 10px">Buy these <strong>{{ plan.lines|length }}</strong> product{{ 's' if plan.lines|length != 1 }} for <strong>{{ plan.total_spend|money(0) }}</strong>{% if plan.unspent >= 1 %} ({{ plan.unspent|money(0) }} of {{ plan.budget|money(0) }} left over){% endif %}.
+    Expected profit about <strong class="pos">{{ plan.expected_profit|money(0) }}</strong>, or {{ plan.pessimistic_profit|money(0) }} if prices drop and sales are slow.
+    {% if min_bought %}Every item sells at least {{ min_bought|num }} a month on Amazon. {% endif %}Most of the money is back in about {{ plan.avg_weeks_to_sell|round(0)|int }} weeks{% if plan.weeks_to_sell_all > plan.avg_weeks_to_sell + 1 %}; the slowest item takes {{ plan.weeks_to_sell_all|round(0)|int }} weeks{% endif %}.</p>
+  {% if plan.unspent > 0.1 * plan.budget %}<div class="notice notice-warn" style="margin-bottom:10px">{{ plan.unspent|money(0) }} is left over: there are not enough deals that sell {{ min_bought|num if min_bought else 'well' }}{{ ' or more a month' if min_bought }} to spend it all with at most {{ weeks|round(0)|int }} weeks of stock and {{ max_share|round(0)|int }}% in one item. Lower "Bought at least", pick "All passing deals", or raise the limits under More.</div>{% endif %}
+  <div class="tablewrap">
+  <table>
+    <thead><tr><th>Product</th><th class="r">Bought a month</th><th class="r">Buy</th><th class="r">Cost</th><th class="r">Profit</th><th class="r">ROI</th><th class="r">Sells in</th><th>See it</th></tr></thead>
+    <tbody>
+    {% for l in plan.lines %}
+      {% set d = deals_by_id[l.deal_id] %}
+      {% set link = product_link(suppliers.get(d.supplier_id), d.code) %}
+      {% set flagged = (d.flags or [])|selectattr('level', 'in', ['danger', 'warn'])|selectattr('label', 'in', warn_help.keys()|list)|rejectattr('label', 'equalto', 'Fuzzy match' if d.review_status in ['watching', 'approved'] else '')|list %}
+      <tr>
+        <td><div class="deal-title">{{ l.title }}</div>
+          <div class="deal-meta">From {{ l.supplier_name }} at {{ d.unit_cost|money }} each{% if d.min_order_units and d.min_order_units > 1 %}, sold {{ d.min_order_units }} at a time{% endif %}. Sells for about {{ d.sale_price|money }} on Amazon.</div>
+          {% if flagged %}<div class="chips">{% for f in flagged %}<span class="chip chip-{{ 'danger' if f.level == 'danger' else 'warn' }}" title="{{ warn_help[f.label] }}">{{ f.label }}</span>{% endfor %}</div>{% endif %}</td>
+        <td class="r num"><span class="figure">{{ d.monthly_sold|num if d.monthly_sold else '?' }}</span><div class="deal-meta">about {{ d.my_monthly_share|round(0)|int }} for us</div></td>
+        <td class="r num"><strong>{{ l.units|num }}</strong> units</td>
+        <td class="r"><span class="figure">{{ l.spend|money(0) }}</span></td>
+        <td class="r num pos">{{ l.expected_profit|money(0) }}<div class="deal-meta">{{ l.profit_per_unit|money }} each</div></td>
+        <td class="r num">{{ l.roi_pct|pct }}</td>
+        <td class="r num">{{ l.weeks_to_sell|round(0)|int }} weeks</td>
+        <td class="nowrap">{% if link %}<a href="{{ link }}" target="_blank" rel="noopener noreferrer">{{ l.supplier_name }} ↗</a><br>{% endif %}{% if d.asin and not d.is_sample %}<a href="https://www.amazon.com/dp/{{ d.asin }}" target="_blank" rel="noopener noreferrer">Amazon ↗</a>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <div class="panel" style="margin-top:14px">
+    <h3 style="margin-top:0">Before you order</h3>
+    <ol class="small" style="margin:0;padding-left:18px">
+      <li>Open each supplier link and check it is still in stock at that price. Supplier stock changes during the day.</li>
+      <li>Open each Amazon link, or search the product on Seller Central. If it says "Apply to sell", you can't sell it yet.</li>
+      <li>Add the units to your supplier cart and compare its total with the cost above.</li>
+    </ol>
+    <p class="small muted" style="margin:8px 0 0">Cost includes the product, freight to the prep center, prep, shipping to Amazon and Amazon's inbound fee. Profit is after Amazon's fees. This is a plan only; nothing is ordered.</p>
+  </div>
+  {% endif %}
 {% elif not error %}
-<div class="panel empty" style="margin-top:16px"><strong>Enter an amount to see a plan.</strong>The planner buys in whole supplier cases and respects each supplier's minimum order.</div>
+<div class="panel empty" style="margin-top:16px"><strong>Type how much you want to spend.</strong>{% if checked_count %} The app picks from the {{ checked_count }} deals you checked (Watching or Approved).{% else %} Mark deals you like as Watching on the Deals page, or pick "All passing deals".{% endif %}</div>
 {% endif %}
 {% endblock %}

@@ -1,5 +1,6 @@
 """Login, sessions, CSRF and a smoke test of every page."""
 import re
+from types import SimpleNamespace
 
 import pytest
 
@@ -509,3 +510,121 @@ def test_rejected_deals_leave_the_list_and_watching_has_a_tab(client):
     assert drop_title in signed_in.get("/?status=pass&spend=off&review=any").text
     watching = signed_in.get("/?status=pass&spend=off&review=watching").text
     assert keep_title in watching and drop_title not in watching
+
+
+def test_the_planner_can_plan_from_the_watching_list_only(client):
+    from markupsafe import escape
+    from sqlalchemy import select
+
+    from arb.db import session_scope
+    from arb.models import Deal
+
+    with session_scope() as s:
+        passing = s.scalars(select(Deal).where(Deal.status == "pass").order_by(Deal.id)).all()
+        assert len(passing) >= 2
+        before = {d.id: d.review_status for d in passing}
+        for d in passing:
+            d.review_status = "new"
+        passing[0].review_status = "watching"
+        watched_title = str(escape(passing[0].title))
+    try:
+        client.post("/login", data={"username": "ali", "password": "correct-horse-1", "csrf_token": token(client)})
+        page = client.get("/planner?amount=100000&include=watching").text
+        assert 'value="checked" selected' in page and "What to buy" in page
+        assert page.count('<div class="deal-title">') == 1 and watched_title in page   # only the watched deal
+    finally:
+        with session_scope() as s:
+            for deal_id, status in before.items():
+                s.get(Deal, deal_id).review_status = status
+
+
+def test_each_deal_links_to_the_product_on_the_supplier_site_and_amazon(client):
+    from sqlalchemy import select
+
+    from arb.db import session_scope
+    from arb.models import Deal, Supplier
+    from arb.web.app import product_link
+
+    with session_scope() as s:
+        deal = s.scalars(select(Deal).where(Deal.status == "pass").order_by(Deal.id)).first()
+        supplier = s.get(Supplier, deal.supplier_id)
+        old = (supplier.product_url, supplier.is_sample, deal.review_status, deal.is_sample)
+        supplier.product_url, supplier.is_sample = "https://shop.example/item/{code}/", False
+        deal.review_status, deal.is_sample = "watching", False
+        code, asin, deal_id, supplier_id = deal.code, deal.asin, deal.id, supplier.id
+        before_others = {d.id: d.review_status for d in s.scalars(select(Deal).where(Deal.id != deal_id, Deal.review_status == "watching"))}
+        for d in s.scalars(select(Deal).where(Deal.id != deal_id, Deal.review_status == "watching")):
+            d.review_status = "new"
+    try:
+        client.post("/login", data={"username": "ali", "password": "correct-horse-1", "csrf_token": token(client)})
+        link = f"https://shop.example/item/{code}/"
+        assert link in client.get("/?status=all&spend=off").text
+        plan = client.get("/planner?amount=100000&include=checked").text
+        assert link in plan and f"https://www.amazon.com/dp/{asin}" in plan
+        assert client.get("/planner").text.count(link) == 1          # the amount is remembered
+        csrf = token(client, f"/suppliers/{supplier_id}")
+        client.post(f"/suppliers/{supplier_id}/update", data={"status": "not_contacted", "csrf_token": csrf})
+        with session_scope() as s:                                   # a form without the field keeps the link
+            assert s.get(Supplier, supplier_id).product_url == "https://shop.example/item/{code}/"
+        assert product_link(None, code) == "" and product_link(SimpleNamespace(product_url="", is_sample=False), code) == ""
+    finally:
+        with session_scope() as s:
+            supplier, deal = s.get(Supplier, supplier_id), s.get(Deal, deal_id)
+            supplier.product_url, supplier.is_sample, deal.review_status, deal.is_sample = old
+            for i, status in before_others.items():
+                s.get(Deal, i).review_status = status
+
+
+
+def test_what_to_buy_leaves_out_items_that_sell_less_than_the_minimum(client):
+    from sqlalchemy import select
+
+    from arb.db import session_scope
+    from arb.models import Deal
+
+    with session_scope() as s:
+        passing = s.scalars(select(Deal).where(Deal.status == "pass").order_by(Deal.id)).all()
+        before = {d.id: (d.review_status, d.monthly_sold) for d in passing}
+        for d in passing:
+            d.review_status = "new"
+        passing[0].review_status, passing[0].monthly_sold = "watching", 150
+    try:
+        client.post("/login", data={"username": "ali", "password": "correct-horse-1", "csrf_token": token(client)})
+        fast_enough = client.get("/planner?amount=100000&include=checked&min_bought=100").text
+        assert fast_enough.count('<div class="deal-title">') == 1 and "Every item sells at least 100 a month" in fast_enough
+        too_slow = client.get("/planner?amount=100000&include=checked&min_bought=500").text
+        assert '<div class="deal-title">' not in too_slow and "1 deal left out" in too_slow
+        assert 'value="500"' in client.get("/planner").text                  # the minimum is remembered
+    finally:
+        with session_scope() as s:
+            for deal_id, (status, sold) in before.items():
+                deal = s.get(Deal, deal_id)
+                deal.review_status, deal.monthly_sold = status, sold
+
+
+def test_amazon_approval_shows_on_the_deal_and_can_be_asked_again(signed_in):
+    from sqlalchemy import select
+
+    from arb.db import session_scope
+    from arb.models import Deal, ListingCheck
+
+    link = "https://sellercentral.amazon.com/hz/approvalrequest/restrictions/approve?asin=B000TEST01"
+    with session_scope() as session:
+        sellable, gated = session.scalars(select(Deal).where(Deal.status == "pass")).all()[:2]
+        sellable.econ = {**sellable.econ, "restriction": {"verdict": "sell", "reasons": [], "apply_url": "", "error": "",
+                                                          "checked_at": "2026-12-23T14:05"}}
+        gated.econ = {**gated.econ, "restriction": {"verdict": "apply", "reasons": ["You need approval to list in this brand."],
+                                                    "apply_url": link, "error": "", "checked_at": "2026-12-23T14:05"}}
+        session.add(ListingCheck(asin="B000TEST01", verdict="apply"))
+        sellable_id, gated_id = sellable.id, gated.id
+    assert "Amazon says our account can list this new" in signed_in.get(f"/deals/{sellable_id}/detail").text
+    detail = signed_in.get(f"/deals/{gated_id}/detail").text
+    assert "Needs approval" in detail and f'href="{link}"' in detail and "You need approval to list in this brand." in detail
+    assert "Can sell" in signed_in.get("/").text
+    assert "Amazon approval isn't being checked" not in signed_in.get("/").text     # sample mode says so instead
+    assert "Connect it so every deal is checked on Amazon" in signed_in.get("/settings").text
+
+    response = signed_in.post("/settings/amazon-check/reset", data={"csrf_token": token(signed_in, "/settings")})
+    assert "Cleared 1 stored Amazon answers" in response.text
+    with session_scope() as session:
+        assert session.scalars(select(ListingCheck)).first() is None

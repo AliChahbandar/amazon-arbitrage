@@ -22,6 +22,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from . import eligibility
 from .config import Config, load_config
 from .db import get_or_create_supplier
 from .fees import Dimensions, _as_date
@@ -311,6 +312,11 @@ def run_pipeline(
             except Exception as exc:
                 errors.append(f"{supplier.name} / {item.code} (offers): {exc}")
 
+    # Third pass, when SP-API is connected: Amazon says whether our account may sell each deal that makes money.
+    # Anything it has not confirmed is held back. Asked before the first write: a big first check takes minutes.
+    answers = _check_sellable(session, [result for _, _, result in results.values()], errors)
+    refused = _refused(session, [result for _, _, result in results.values()], answers)
+
     # ---- database writes start here
     run = Run(source=source.name, triggered_by=username, started_at=started, items_total=len(rows))
     session.add(run)
@@ -322,8 +328,14 @@ def run_pipeline(
     now = utcnow()
     new_pass = 0
     passing: list[Deal] = []
+    left_out = 0
     for key, (_, _, result) in results.items():
         deal = existing.get(key)
+        if result.market.asin in refused:            # Amazon says no: not shown anywhere in the app
+            left_out += 1
+            if deal is not None:
+                session.delete(deal)
+            continue
         if deal is None:
             deal = Deal(supplier_id=key[0], code=key[1])
             session.add(deal)
@@ -332,8 +344,12 @@ def run_pipeline(
         if result.status == "pass":
             passing.append(deal)
         _apply(deal, result, run.id)
+        if answers is not None and result.market.asin in answers:
+            deal.econ = {**deal.econ, "restriction": answers[result.market.asin].as_json()}
+    if answers is not None:
+        eligibility.save(session, answers)
 
-    _apply_spapi(session, [deal for deal in passing if deal.status == "pass"], errors)
+    _apply_official_fees(session, [deal for deal in passing if deal.status == "pass"], errors)
 
     # A deal whose supplier line is gone is removed. One whose line is still there but could not be looked up this
     # time (Keepa down, out of tokens, a bad answer) keeps its last numbers and the team's review, with a warning.
@@ -351,12 +367,13 @@ def run_pipeline(
     run.deals_total = len(deals)
     run.deals_pass = sum(1 for d in deals if d.status == "pass")
     run.not_found = not_found
+    run.not_sellable = left_out
     run.new_pass = new_pass
     errors.extend(getattr(source, "errors", []) or [])
     run.errors = errors[:300]
     run.finished_at = utcnow()
-    log.info("Run %s: %s items, %s deals, %s pass (%s new), %s not found, %s errors",
-             run.id, run.items_total, run.deals_total, run.deals_pass, new_pass, not_found, len(errors))
+    log.info("Run %s: %s items, %s deals, %s pass (%s new), %s not found, %s left out (Amazon says no), %s errors",
+             run.id, run.items_total, run.deals_total, run.deals_pass, new_pass, not_found, left_out, len(errors))
     return run
 
 
@@ -384,7 +401,14 @@ def rescore_deals(session: Session, cfg: Config | None = None, *, today: dt.date
     lines = {(supplier.id, item.code): (item, supplier) for item, supplier in rows}
     now = utcnow()
     done = 0
-    for deal in session.scalars(select(Deal)).all():
+    deals = session.scalars(select(Deal)).all()
+    # Amazon's stored answers (no new calls here): a settings change must not bring back a deal we cannot sell.
+    checking = eligibility.get_checker() is not None
+    known = eligibility.cached(session, [deal.asin for deal in deals]) if checking else {}
+    for deal in deals:
+        if eligibility.cant_sell(known.get(deal.asin)):
+            session.delete(deal)                     # Amazon says no: not shown anywhere in the app
+            continue
         line = lines.get((deal.supplier_id, deal.code))
         if line is None or not deal.market:
             continue
@@ -395,14 +419,16 @@ def rescore_deals(session: Session, cfg: Config | None = None, *, today: dt.date
         except Exception as exc:  # one bad deal never stops the rest
             log.warning("Could not recalculate %s from %s: %s", deal.code, deal.supplier_name, exc)
             continue
+        answer = known.get(result.market.asin)
+        if checking and eligibility.needs_check(result):
+            eligibility.gate(result, answer or eligibility.not_checked())
         # what the last real run added on top of the analysis stays until the next real run
-        official = {k: v for k, v in (deal.econ or {}).items() if k in ("official_fees", "restriction")}
+        official = {k: v for k, v in (deal.econ or {}).items() if k == "official_fees"}
         stale = [f for f in (deal.flags or []) if f.get("key") == "stale"]
-        gated = [f for f in (deal.flags or []) if f.get("key") == "gated_for_us"]
         _track_passing(deal, result, now)
         _apply(deal, result, deal.run_id)
-        deal.econ = {**deal.econ, **official}
-        deal.flags = [*stale, *deal.flags, *gated]
+        deal.econ = {**deal.econ, **official, **({"restriction": answer.as_json()} if answer else {})}
+        deal.flags = [*stale, *deal.flags]
         done += 1
     return done
 
@@ -421,8 +447,53 @@ def _mark_stale(deal: Deal) -> None:
     deal.flags = flags
 
 
-def _apply_spapi(session: Session, deals: list[Deal], errors: list[str]) -> None:
-    """When SP-API is on: official fee estimates and gating checks for passing deals. Never fatal."""
+def _check_sellable(session: Session, results: list[DealResult], errors: list[str]) -> dict[str, eligibility.Answer] | None:
+    """Ask Amazon about every result worth buying and hold back the ones it has not confirmed. None when SP-API is off.
+
+    Fails closed: if the check itself breaks, every deal it was meant to cover is held back as not verified.
+    """
+    try:
+        checker = eligibility.get_checker()
+    except Exception as exc:
+        errors.append(f"Amazon approval check could not start: {exc}")
+        checker, broken = None, str(exc)[:200]
+    else:
+        broken = ""
+    if checker is None and not broken:
+        return None
+    candidates = [result for result in results if eligibility.needs_check(result)]
+    asins = [result.market.asin for result in candidates if result.market.asin]
+    try:
+        answers = eligibility.lookup(session, asins, checker, errors=errors) if checker is not None else {}
+    except Exception as exc:
+        log.exception("Amazon approval check failed")
+        errors.append(f"Amazon approval check failed: {exc}")
+        answers, broken = {}, str(exc)[:200]
+    held = 0
+    for result in candidates:
+        answer = answers.get(result.market.asin) or eligibility.not_checked(
+            f"The Amazon check failed: {broken}" if broken else "No ASIN to check on Amazon.")
+        held += eligibility.gate(result, answer)
+    log.info("Amazon approval: %s deals checked, %s held back", len(candidates), held)
+    return answers
+
+
+def _refused(session: Session, results: list[DealResult], answers: dict[str, eligibility.Answer] | None) -> set[str]:
+    """ASINs Amazon says our account can't sell: this run's answers, and stored ones for deals not asked about.
+
+    Those deals are left out of the app altogether, whether or not they make the money rules. Nothing when SP-API
+    is off. "Needs approval" and "not verified" answers are not refusals: those deals stay, held back.
+    """
+    if answers is None:
+        return set()
+    asins = {result.market.asin for result in results if result.market.asin}
+    known = eligibility.cached(session, asins - answers.keys())
+    known.update(answers)
+    return {asin for asin in asins if eligibility.cant_sell(known.get(asin))}
+
+
+def _apply_official_fees(session: Session, deals: list[Deal], errors: list[str]) -> None:
+    """When SP-API is on: Amazon's own fee estimate for passing deals. Never fatal."""
     env = get_env()
     if not env.spapi_enabled or not deals:
         return
@@ -434,23 +505,10 @@ def _apply_spapi(session: Session, deals: list[Deal], errors: list[str]) -> None
             return
         official = client.fees_estimates([(d.asin, d.sale_price) for d in deals if d.asin])
         for deal in deals:
-            extra: dict[str, Any] = {}
             if deal.asin in official:
-                extra["official_fees"] = official[deal.asin]
-            try:
-                restriction = client.listing_restrictions(deal.asin)
-                extra["restriction"] = restriction
-                if restriction["restricted"]:
-                    flags = list(deal.flags or [])
-                    flags.append(Flag(key="gated_for_us", label="Gated for our account", level="danger",
-                                      detail="; ".join(restriction["reasons"])[:400] or "Approval required.").model_dump())
-                    deal.flags = flags
-            except Exception as exc:
-                errors.append(f"SP-API restrictions {deal.asin}: {exc}")
-            if extra:
-                deal.econ = {**(deal.econ or {}), **extra}
+                deal.econ = {**(deal.econ or {}), "official_fees": official[deal.asin]}
     except Exception as exc:
-        errors.append(f"SP-API step failed: {exc}")
+        errors.append(f"SP-API fee step failed: {exc}")
 
 
 # ---------------------------------------------------------------- sample data

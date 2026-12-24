@@ -68,7 +68,7 @@ conservative option (higher costs, stricter filters). Dated 2026-11-26.
 | # | Decision | Reason |
 |---|---|---|
 | 41 | Money is added one supplier case at a time to whichever deal earns the most extra profit per extra dollar; deeper stock costs more storage, which is the only thing that spreads the money. | No cap and no forced split, as asked. If one deal is best, the plan is that deal with a plain risk note. |
-| 42 | One item may go up to 26 weeks of stock in the planner (config). | Past that the sales estimate is not worth trusting. |
+| 42 | The planner buys at most 8 weeks of stock of one item by default; the limit is a field on the planner page (Settings holds the default). Changed from 26 on 2026-12-23. | At 26 weeks, $1,000 from the shortlist all went into one item that takes 25 weeks to sell. Ali found that confusing and wrong for a first order. |
 | 43 | Lines under 2% of the spend are dropped and shown as unspent. | Leftover dollars otherwise become one-unit orders nobody would place. |
 | 44 | Deals without a sales estimate are limited to the supplier minimum. | No basis for buying deeper. |
 
@@ -166,3 +166,13 @@ conservative option (higher costs, stricter filters). Dated 2026-11-26.
 | 102 | Price stability scores neutral when the export has no 90-day low. | Without the low, every listing scored full marks for stability. |
 | 103 | Rejected deals drop off the deals list (the Review filter brings them back), and deals marked Watching have their own tab. | The shortlist from a 24,000-item catalog has to be easy to find. |
 | 104 | Fee rate cards are built once per run, not per lookup. | Rebuilding them was most of a 13-minute run over 13,000 deals; it now takes about 2 minutes. |
+
+## Amazon approval check (2026-12-23, on request)
+
+| # | Decision | Reason |
+|---|---|---|
+| 105 | With SP-API connected, a deal passes only once Amazon's Listings Restrictions API says our account may list the ASIN in New condition. "Needs approval" (Amazon takes an application) and "can't sell" (it does not) are held back with Amazon's reason and its Apply-to-sell link; so is a deal Amazon could not be asked about. The check covers every deal that makes the money rules, including self-prep winners, and runs before the first database write. | The team asked that nothing it cannot sell be shown. A hand check in Seller Central on 2026-12-23 found every one of the 37 Qogita deals with 300+ sales a month and 50%+ self-prep ROI restricted for our account, most with applications closed. |
+| 106 | Answers are kept a day (`listing_checks`). A failed check falls back to an older answer when there is one, is never stored, and stops after 5 failures in a row. Settings > "Check every deal again now" forgets them all. | Hourly runs must not re-ask about every deal. Broken keys should give one clear error, not thousands of calls. An approval can come through at any time. |
+| 107 | Uploading a Keepa export or a price list starts a run in the background straight away. | So new items are priced and checked on Amazon without anyone pressing Run. |
+| 108 | Without SP-API nothing is checked, and every page says so. | The app cannot know what our account may sell without asking Amazon, and it never guesses (decision 59). |
+| 109 | A product Amazon says our account can't sell, with no applications taken, is not kept as a deal at all, whether or not it makes the money rules: a stored "no" removes it on the next run or settings save. Each run counts how many were left out. "Needs approval" deals stay, held back, with the Apply link. | Asked for on 2026-12-23: "if it's no, don't even put it on the app". The first real check found 241 of 594 products refused; they only filled the Skipped tab. Approval-required products are still worth knowing about, since an application can open them up. |

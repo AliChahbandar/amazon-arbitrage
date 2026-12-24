@@ -58,6 +58,15 @@
     </p>
     {% for n in e.pessimistic.notes + e.base.notes %}{% if loop.first %}<ul class="small muted" style="margin:0;padding-left:18px">{% endif %}<li>{{ n }}</li>{% if loop.last %}</ul>{% endif %}{% endfor %}
     {% if e.official_fees %}<p class="small" style="margin-top:8px">Amazon's own estimate (SP-API): referral {{ e.official_fees.referral_fee|money }}, FBA {{ e.official_fees.fba_fee|money }}.</p>{% endif %}
+    {% set rx = e.restriction %}{% if rx %}
+    <p class="small" style="margin-top:8px">
+      {% if rx.verdict == 'sell' %}<span class="chip chip-ok">Can sell</span> Amazon says our account can list this new
+      {% elif rx.verdict == 'apply' %}<span class="chip chip-danger">Needs approval</span> Amazon wants an application before our account can sell this.{% if rx.apply_url and rx.apply_url.startswith('https://') %} <a href="{{ rx.apply_url }}" target="_blank" rel="noopener noreferrer">Apply to sell in Seller Central ↗</a>{% endif %}
+      {% elif rx.verdict == 'blocked' %}<span class="chip chip-danger">Can't sell</span> Our account can't list this, and Amazon isn't taking applications for it.
+      {% else %}<span class="chip chip-warn">Not verified</span> {{ rx.error or "Amazon hasn't answered yet." }}{% endif %}
+      {% if rx.checked_at %}(checked {{ rx.checked_at|replace('T', ' ') }} UTC){% endif %}
+      {% if rx.reasons %}<span class="muted">Amazon: {{ rx.reasons|join(' ') }}</span>{% endif %}
+    </p>{% endif %}
 
     <h3 style="margin-top:18px">Prep center comparison</h3>
     <table class="breakdown">

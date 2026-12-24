@@ -61,8 +61,10 @@ class SpendFilter(BaseModel):
 
 
 class PlannerRules(BaseModel):
-    max_weeks_of_stock: float = Field(26, gt=0, le=104)
+    max_weeks_of_stock: float = Field(8, gt=0, le=104)
     concentration_warning_pct: float = Field(50, ge=0, le=100)
+    max_share_per_item_pct: float = Field(100, gt=0, le=100)   # most of the budget one item may take
+    min_bought_per_month: int = Field(0, ge=0)   # What to buy: only items Amazon customers buy this often (all sellers)
 
 
 class ScoreWeights(BaseModel):

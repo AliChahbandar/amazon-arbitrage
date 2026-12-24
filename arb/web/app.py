@@ -12,7 +12,8 @@ import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Optional
+from urllib.parse import quote
 
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, PlainTextResponse, RedirectResponse, Response
@@ -36,6 +37,7 @@ from ..models import (
 )
 from ..outreach import mailer
 from ..outreach import templates as email_templates
+from .. import eligibility
 from ..pipeline import clear_sample_data, ensure_sample_data, quick_check, rescore_deals, run_pipeline, run_slot
 from ..scheduler import scheduler
 from ..sources.keepa_source import estimate_tokens
@@ -194,8 +196,16 @@ def static_url(name: str) -> str:
     return f"/static/{name}?v={version}"
 
 
+def product_link(supplier: Any, code: str) -> str:
+    """The supplier's page for one product, from the supplier's link pattern ({code} = the barcode); '' if none."""
+    pattern = (getattr(supplier, "product_url", "") or "").strip()
+    if not pattern or not code or getattr(supplier, "is_sample", False):
+        return ""
+    return pattern.replace("{code}", quote(str(code).strip(), safe=""))
+
+
 templates.env.globals.update(anatomy=anatomy, breakdown_rows=breakdown_rows, scenario_columns=scenario_columns,
-                             scenario_keys=scenario_keys,
+                             scenario_keys=scenario_keys, product_link=product_link,
                              STATUS_LABELS=STATUS_LABELS, static_url=static_url)
 
 
@@ -325,6 +335,8 @@ def page(request: Request, name: str, session: Session, **context: Any) -> HTMLR
     context.update(
         request=request, user=request.session.get("user"), csrf=csrf_token(request),
         flashes=take_flashes(request), mock_mode=mode == "sample", market_mode=mode, no_market_data=mode == "none",
+        amazon_check_on=eligibility.checking_on(),
+        amazon_check_off=mode not in ("sample", "none") and not eligibility.checking_on(),
         cfg=cfg, path=request.url.path,
         follow_up_count=len(mailer.follow_ups_due(session)) if request.session.get("user") else 0,
         today=dt.date.today(),
@@ -630,7 +642,8 @@ def _run_now(request: Request, session: Session, user: str, cfg) -> RedirectResp
         session.commit()
         kind = "warn" if result.errors else "ok"
         flash(request, f"Run finished: {result.deals_total} deals analysed, {result.deals_pass} pass ({result.new_pass} new), "
-                       f"{result.not_found} codes not found, {len(result.errors)} problems.", kind)
+                       f"{result.not_found} codes not found, {len(result.errors)} problems."
+                       + (f" {result.not_sellable} left out because Amazon says we can't sell them." if result.not_sellable else ""), kind)
     except NoMarketData as exc:
         flash(request, f"Nothing was run. {exc}", "warn")
     except Exception as exc:
@@ -747,26 +760,63 @@ def prep_assumptions(request: Request, assumed_monthly_units: str = Form(...), c
 
 
 # ------------------------------------------------------------------ order planner
+PLAN_POOLS = {"checked": "Deals we checked (Watching or Approved)", "pass": "All passing deals, checked or not"}
+CHECKED = ("watching", "approved")
+
+
 @app.get("/planner", response_class=HTMLResponse)
 def planner_page(request: Request, session: Session = DB):
+    """What to buy: type what you are willing to spend and get the deals to buy, with links to each product."""
     cfg = load_config()
-    amount_raw = (request.query_params.get("amount") or "").strip()
-    plan, error = None, None
+    params = request.query_params
+    amount_raw = (params.get("amount") or "").strip() or str(request.session.get("budget") or "")
+    checked_count = session.scalar(select(func.count(Deal.id)).where(Deal.status == "pass", Deal.review_status.in_(CHECKED)))
+    include = params.get("include") or request.session.get("plan_from") or ""
+    include = "checked" if include in CHECKED else include       # older links named one review status
+    if include not in PLAN_POOLS:
+        include = "checked" if checked_count else "pass"
+    default_weeks = cfg.rules.planner.max_weeks_of_stock
+    try:
+        weeks = float(params.get("weeks") or default_weeks)
+    except ValueError:
+        weeks = default_weeks
+    weeks = weeks if 1 <= weeks <= 104 else default_weeks
+    min_bought_raw = params.get("min_bought")
+    if min_bought_raw is None:
+        min_bought_raw = request.session.get("plan_min_bought", cfg.rules.planner.min_bought_per_month)
+    min_bought = _min_bought(min_bought_raw) or 0
+    default_share = cfg.rules.planner.max_share_per_item_pct
+    try:
+        max_share = float(params.get("share") or default_share)
+    except ValueError:
+        max_share = default_share
+    max_share = max_share if 1 <= max_share <= 100 else default_share
+    plan, error, deals_by_id, suppliers, too_slow = None, None, {}, {}, 0
     if amount_raw:
         try:
             amount = float(amount_raw.replace("$", "").replace(",", ""))
             if amount <= 0:
                 raise ValueError
-            include = request.query_params.get("include", "pass")
-            query = select(Deal).where(Deal.status == "pass")
-            if include == "approved":
-                query = query.where(Deal.review_status == "approved")
-            candidates = [candidate_from_deal(d) for d in session.scalars(query).all() if d.review_status != "rejected"]
-            plan = plan_order(candidates, amount, cfg)
         except ValueError:
-            error = "Enter an amount above zero, for example 3000."
-    return page(request, "planner.html", session, plan=plan, error=error, amount=amount_raw,
-                include=request.query_params.get("include", "pass"), weeks_per_month=WEEKS_PER_MONTH)
+            error = "Enter an amount above zero, for example 2000."
+        else:
+            query = select(Deal).where(Deal.status == "pass", Deal.review_status != "rejected")
+            if include == "checked":
+                query = query.where(Deal.review_status.in_(CHECKED))
+            pool = session.scalars(query).all()
+            deals = [d for d in pool if (d.monthly_sold or 0) >= min_bought]
+            too_slow = len(pool) - len(deals)
+            plan = plan_order([candidate_from_deal(d) for d in deals], amount, cfg, max_weeks=weeks, max_share_pct=max_share)
+            deals_by_id = {d.id: d for d in deals}
+            ids = {deals_by_id[line.deal_id].supplier_id for line in plan.lines}
+            suppliers = {s.id: s for s in session.scalars(select(Supplier).where(Supplier.id.in_(ids)))} if ids else {}
+            plan.lines.sort(key=lambda line: (-(deals_by_id[line.deal_id].monthly_sold or 0), -line.spend))
+            request.session["budget"], request.session["plan_from"] = f"{amount:g}", include
+            request.session["plan_min_bought"] = min_bought
+    return page(request, "planner.html", session, plan=plan, error=error, amount=amount_raw, weeks=weeks,
+                min_bought=min_bought, too_slow=too_slow, max_share=max_share,
+                include=include, pools=PLAN_POOLS, checked_count=checked_count, deals_by_id=deals_by_id,
+                suppliers=suppliers, weeks_per_month=WEEKS_PER_MONTH)
 
 
 # ------------------------------------------------------------------ suppliers + outreach CRM
@@ -853,7 +903,8 @@ def supplier_page(request: Request, supplier_id: int, session: Session = DB):
 def supplier_update(request: Request, supplier_id: int, status: str = Form(...), follow_up_date: str = Form(""),
                     email: str = Form(""), phone: str = Form(""), website: str = Form(""), moq_note: str = Form(""),
                     amazon_policy: str = Form("unknown"), sole_prop_ok: str = Form("unknown"), notes: str = Form(""),
-                    do_not_contact: str = Form(""), price_includes_shipping: str = Form(""), session: Session = DB,
+                    do_not_contact: str = Form(""), price_includes_shipping: str = Form(""),
+                    product_url: Optional[str] = Form(None), session: Session = DB,
                     user: str = Depends(current_user)):
     supplier = _supplier(session, supplier_id)
     if status not in SUPPLIER_STATUSES:
@@ -874,6 +925,9 @@ def supplier_update(request: Request, supplier_id: int, status: str = Form(...),
         supplier.do_not_contact = blocked
     supplier.email, supplier.phone, supplier.website = email.strip(), phone.strip(), website.strip()
     supplier.moq_note, supplier.notes = moq_note.strip(), notes.strip()
+    if product_url is not None:
+        url = product_url.strip()
+        supplier.product_url = url if url.startswith(("https://", "http://")) or not url else supplier.product_url
     supplier.amazon_policy = amazon_policy if amazon_policy in {"yes", "no", "restricted", "unknown"} else "unknown"
     supplier.sole_prop_ok = sole_prop_ok if sole_prop_ok in {"yes", "likely", "no", "unknown"} else "unknown"
     delivered = price_includes_shipping == "1"
@@ -923,12 +977,21 @@ async def supplier_pricelist(request: Request, supplier_id: int, file: UploadFil
         log_activity(session, user, "pricelist_import", "supplier", supplier.id, f"{supplier.name}: {record.rows_imported} items from {filename}")
         if supplier.status in ("not_contacted", "emailed", "replied", "application_sent"):
             session.add(SupplierNote(supplier_id=supplier.id, username=user, kind="status", body="Price list received"))
+        session.commit()   # before the background run starts, so it sees the new items
         flash(request, f"Imported {record.rows_imported} of {record.rows_total} rows; {record.rows_skipped} skipped. "
-                       "Run the deal finder to see the results.", "warn" if record.rows_skipped else "ok")
+                       f"{after_upload_note(scheduler.run_soon())}", "warn" if record.rows_skipped else "ok")
     except Exception as exc:
         path.unlink(missing_ok=True)
         flash(request, f"The price list could not be imported: {exc}", "bad")
     return RedirectResponse(f"/suppliers/{supplier.id}#pricelists", status_code=303)
+
+
+def after_upload_note(started: bool) -> str:
+    if not started:
+        return "Run the deal finder to see the results."
+    check = (" and checks each deal on Amazon, leaving out anything our account can't sell"
+             if eligibility.checking_on() else "")
+    return f"The deal finder is running now{check}. Refresh Deals in a few minutes."
 
 
 def code_parts(codes: list[str], size: int) -> list[list[str]]:
@@ -974,7 +1037,7 @@ async def keepa_upload(request: Request, file: UploadFile = File(...), session: 
         log_activity(session, user, "keepa_upload", "keepa_upload", record.id, f"{record.products} products from {filename}")
         session.commit()
         note = f" {record.skipped} rows had no ASIN or price and were skipped." if record.skipped else ""
-        flash(request, f"Loaded {record.products} products from {filename}.{note} Run the deal finder to use them.",
+        flash(request, f"Loaded {record.products} products from {filename}.{note} {after_upload_note(scheduler.run_soon())}",
               "warn" if record.skipped else "ok")
     except KeepaExportError as exc:
         session.rollback()
@@ -1188,6 +1251,19 @@ def keepa_load(session: Session, cfg) -> dict[str, Any]:
     return {"codes": codes, "per_run": per_run, "per_day": per_day, "runs_per_day": runs_per_day,
             "smallest_plan_per_day": KEEPA_SMALLEST_PLAN_PER_DAY,
             "over": per_day > KEEPA_SMALLEST_PLAN_PER_DAY}
+
+
+@app.post("/settings/amazon-check/reset", **POST)
+def amazon_check_reset(request: Request, session: Session = DB, user: str = Depends(current_user)):
+    """Forget Amazon's stored answers (after a brand approval comes through), so the next run asks again."""
+    count = eligibility.forget_all(session)
+    log_activity(session, user, "amazon_check_reset", "settings", None, f"{count} stored Amazon approval answers cleared")
+    session.commit()
+    started = scheduler.run_soon()
+    flash(request, f"Cleared {count} stored Amazon answers. "
+                   + ("The deal finder is running now and asks Amazon again about every deal."
+                      if started else "The next run asks Amazon again about every deal."), "ok")
+    return RedirectResponse("/settings", status_code=303)
 
 
 @app.post("/settings/schedule", **POST)

@@ -17,7 +17,7 @@
     <ul class="log">
     {% for r in runs %}
       <li><span class="who">Run {{ r.id }}</span> <time>{{ r.started_at|nicedate }}</time> by {{ r.triggered_by }} ({{ r.source }})
-        <div class="small">{{ r.items_total }} supplier lines, {{ r.deals_total }} deals, {{ r.deals_pass }} pass, {{ r.not_found }} not found.</div>
+        <div class="small">{{ r.items_total }} supplier lines, {{ r.deals_total }} deals, {{ r.deals_pass }} pass, {{ r.not_found }} not found{% if r.not_sellable %}, {{ r.not_sellable }} left out (Amazon says we can't sell them){% endif %}.</div>
         {% if r.errors %}<details class="small"><summary>{{ r.errors|length }} problems (the run carried on)</summary><ul style="margin:4px 0;padding-left:18px">{% for err in r.errors[:30] %}<li>{{ err }}</li>{% endfor %}</ul></details>{% endif %}</li>
     {% else %}<li class="muted">No runs yet.</li>{% endfor %}
     </ul>

@@ -49,6 +49,7 @@ class ColumnMapping(BaseModel):
     # Retail items in one priced line when the file has no pack column. 1 = every line is one retail item,
     # so "Pack of 12" in a title is read as the lot size, not as 12 items for the price (true for Qogita).
     pack_qty_default: int | None = None
+    product_url: str = ""          # link to one product on the supplier's site; {code} is replaced by its barcode
     notes: str = ""
 
     def column(self, field: str) -> str | None:
@@ -223,6 +224,8 @@ def import_price_list(
 ) -> tuple[PriceList, ImportResult]:
     """Parse a price list and replace the supplier's items with it."""
     result = parse_price_list(path, mapping)
+    if mapping and mapping.product_url and not supplier.product_url:
+        supplier.product_url = mapping.product_url
     stored = ""
     if keep_copy:
         target_dir = uploads_dir() / supplier.slug

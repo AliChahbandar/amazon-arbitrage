@@ -3,7 +3,8 @@
 Two calls are used:
   * Product Fees API `getMyFeesEstimates` - official fee estimates, up to 20 items per request, throttled.
     When it fails or is off, the config fee model in `arb.fees` is used.
-  * Listings Restrictions API `getListingsRestrictions` - is this ASIN gated for our account?
+  * Listings Restrictions API `getListingsRestrictions` - may our account sell this ASIN new? A deal only passes
+    once Amazon says yes (see `arb.eligibility`).
 
 Setup steps are in docs/SPAPI_SETUP.md. Nothing in here lists, buys or changes anything on Amazon.
 """
@@ -135,7 +136,10 @@ class SpApiClient:
 
     # ---------------------------------------------------------- restrictions
     def listing_restrictions(self, asin: str, condition: str = "new_new") -> dict[str, Any]:
-        """Is this ASIN gated for our account? Returns {'restricted': bool, 'reasons': [...]}."""
+        """May our account list this ASIN in this condition? Raises when Amazon could not be asked.
+
+        Returns {'verdict': 'sell' | 'apply' | 'blocked', 'restricted': bool, 'reasons': [...], 'apply_url': str}.
+        """
         payload = self._request(
             "GET", "/listings/2021-08-01/restrictions", throttle=("restrictions", RESTRICTIONS_MIN_INTERVAL),
             params={
@@ -143,9 +147,28 @@ class SpApiClient:
                 "conditionType": condition,
             },
         )
-        restrictions = payload.get("restrictions") or []
-        reasons = [reason.get("message", "") for item in restrictions for reason in item.get("reasons", [])]
-        return {"restricted": bool(restrictions), "reasons": [r for r in reasons if r]}
+        return parse_restrictions(payload)
 
     def status(self) -> dict[str, Any]:
         return {"enabled": self.enabled, "endpoint": self.env.spapi_endpoint, "marketplace": self.env.spapi_marketplace_id}
+
+
+def parse_restrictions(payload: dict[str, Any]) -> dict[str, Any]:
+    """Read a getListingsRestrictions answer.
+
+    No restrictions: we can sell it. APPROVAL_REQUIRED only: Amazon takes an application ("Apply to sell").
+    NOT_ELIGIBLE, ASIN_NOT_FOUND or any code we do not know: we cannot sell it.
+    """
+    restrictions = payload.get("restrictions") or []
+    reasons = [reason for item in restrictions for reason in item.get("reasons") or []]
+    messages = list(dict.fromkeys(r.get("message", "").strip() for r in reasons if r.get("message", "").strip()))
+    codes = {str(r.get("reasonCode") or "").upper() for r in reasons}
+    apply_url = next((link.get("resource", "") for r in reasons if str(r.get("reasonCode") or "").upper() == "APPROVAL_REQUIRED"
+                      for link in r.get("links") or [] if link.get("resource")), "")
+    if not restrictions:
+        verdict = "sell"
+    elif codes == {"APPROVAL_REQUIRED"}:
+        verdict = "apply"
+    else:
+        verdict = "blocked"
+    return {"verdict": verdict, "restricted": verdict != "sell", "reasons": messages, "apply_url": apply_url}

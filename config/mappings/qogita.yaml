@@ -15,4 +15,5 @@ columns:
 moq_unit: units
 pack_qty_default: 1  # each line is ONE retail item (one barcode). "Pack of 12" in a Qogita title is the lot,
                      # e.g. Ivory bar soap "Pack of 18" at $2.66 is $2.66 per bar, bought 18 at a time.
+product_url: "https://api.qogita.com/variants/link/{code}/"   # Qogita's own link from the catalog's Product Link column
 notes: "Price is the cheapest offer incl. shipping, per item. Qogita also has a per-supplier minimum order value (export filtered to MOV <= $500). Delivery 10 business days to 4 weeks; most offers are pre-orders. Confirm once in a Qogita cart that a Unit-24 line adds 24 pieces."

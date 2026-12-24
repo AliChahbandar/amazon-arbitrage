@@ -180,8 +180,10 @@ def _allocate(candidates: list[PlanCandidate], budget: float, ev: _Evaluator, ma
         remaining -= step * chosen.landed_cost
 
 
-def plan_order(candidates: list[PlanCandidate], budget: float, cfg: Config, *, start: dt.date | None = None) -> OrderPlan:
-    """Best use of `budget` across the candidate deals."""
+def plan_order(candidates: list[PlanCandidate], budget: float, cfg: Config, *, start: dt.date | None = None,
+               max_weeks: float | None = None, max_share_pct: float | None = None) -> OrderPlan:
+    """Best use of `budget` across the candidate deals, buying at most `max_weeks` of stock of any one item and
+    spending at most `max_share_pct` of the budget on any one item (an item whose minimum order costs more is left out)."""
     plan = OrderPlan(budget=money(budget))
     if budget <= 0:
         plan.notes.append("Enter an amount above zero.")
@@ -194,7 +196,7 @@ def plan_order(candidates: list[PlanCandidate], budget: float, cfg: Config, *, s
 
     start = start or dt.date.today() + dt.timedelta(days=cfg.costs.lead_time.total_days)
     ev = _Evaluator(cfg, start)
-    max_weeks = cfg.rules.planner.max_weeks_of_stock
+    max_weeks = max_weeks or cfg.rules.planner.max_weeks_of_stock
     max_units: dict[int, int] = {}
     for c in candidates:
         if c.my_monthly_share > 0:
@@ -203,7 +205,17 @@ def plan_order(candidates: list[PlanCandidate], budget: float, cfg: Config, *, s
         else:
             max_units[c.deal_id] = c.min_order_units   # no sales estimate: never go past the supplier minimum
 
-    affordable = [c for c in candidates if c.min_order_units * c.landed_cost <= budget + 1e-9]
+    share = max_share_pct if max_share_pct is not None else cfg.rules.planner.max_share_per_item_pct
+    item_budget = budget * min(max(share, 1.0), 100.0) / 100.0
+    if item_budget < budget:
+        for c in candidates:
+            max_units[c.deal_id] = min(max_units[c.deal_id], int((item_budget + 1e-9) // c.landed_cost))
+    affordable = [c for c in candidates if c.min_order_units * c.landed_cost <= item_budget + 1e-9]
+    if not affordable and item_budget < budget and any(c.min_order_units * c.landed_cost <= budget + 1e-9 for c in candidates):
+        plan.unspent = money(budget)
+        plan.notes.append(f"Every minimum order costs more than {share:g}% of ${budget:,.0f}. Raise the amount or the "
+                          "most one item may take.")
+        return plan
     if not affordable:
         cheapest = min(candidates, key=lambda c: c.min_order_units * c.landed_cost)
         plan.unspent = money(budget)

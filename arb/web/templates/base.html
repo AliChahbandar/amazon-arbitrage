@@ -18,9 +18,9 @@
       {% macro link(href, label, count=0) %}
       <a href="{{ href }}" {% if path == href or (href != '/' and path.startswith(href)) %}aria-current="page"{% endif %}>{{ label }}{% if count %}<span class="count">{{ count }}</span>{% endif %}</a>
       {% endmacro %}
-      {{ link('/', 'Deals') }}
+      {{ link('/planner', 'What to buy') }}
+      {{ link('/', 'All deals') }}
       {{ link('/check', 'Quick check') }}
-      {{ link('/planner', 'Order planner') }}
       {{ link('/categories', 'Categories') }}
       {{ link('/prep-centers', 'Prep centers') }}
       <hr>
@@ -40,6 +40,8 @@
     <div class="sample-bar"><strong>Sample data.</strong> <code>ARB_FORCE_MOCK=true</code> is set, so every product, price and supplier price list here is invented for testing. Set it to <code>false</code> in <code>.env</code> and restart.</div>
     {% elif no_market_data %}
     <div class="sample-bar"><strong>No Amazon data yet.</strong> No Keepa export has been uploaded, so the app has no real prices or sales and shows no deals. On a supplier's page, download "Codes for Keepa" and paste them into Keepa's Product Viewer, then upload the export under <a href="/settings#keepa">Settings</a>. (With the Keepa API plan, add <code>KEEPA_API_KEY</code> to <code>.env</code> instead.)</div>
+    {% elif amazon_check_off %}
+    <div class="sample-bar"><strong>Amazon approval isn't being checked.</strong> SP-API isn't connected, so these deals can include products our seller account isn't allowed to sell. Connect it (steps in <code>docs/SPAPI_SETUP.md</code>) and every deal is checked on Amazon after each upload and run; anything we can't sell is left out.</div>
     {% endif %}
     {% for f in flashes %}<div class="notice notice-{{ f.kind }}" role="status">{{ f.message }}</div>{% endfor %}
     {% block content %}{% endblock %}

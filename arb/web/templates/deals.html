@@ -4,17 +4,23 @@
 {% macro qs(overrides) %}{% set p = {'status': state.status, 'category': state.category, 'supplier': state.supplier, 'q': state.q, 'sort': state.sort, 'dir': state.dir, 'spend': state.spend, 'review': state.review, 'new': state.new, 'min_bought': state.min_bought} %}{% set _ = p.update(overrides) %}?{% for k, v in p.items() if v %}{{ k }}={{ v|urlencode }}{% if not loop.last %}&amp;{% endif %}{% endfor %}{% endmacro %}
 {% macro th(key, label, cls='r') %}<th class="{{ cls }}" {% if state.sort == key %}aria-sort="{{ 'ascending' if state.dir == 'asc' else 'descending' }}"{% endif %}><a href="{{ qs({'sort': key, 'dir': 'asc' if (state.sort == key and state.dir != 'asc') else 'desc'}) }}">{{ label }}{% if state.sort == key %} <span class="arrow">{{ '▲' if state.dir == 'asc' else '▼' }}</span>{% endif %}</a></th>{% endmacro %}
 {% block content %}
-{% set more_on = state.review or state.spend_limit or state.min_bought %}
+{% set more_on = state.review or state.spend_limit %}
 <div class="pagehead">
   <div>
     <h1>Deals</h1>
-    <p>{% if last_run %}Last run {{ last_run.started_at|nicedate }} {{ 'automatically' if last_run.triggered_by == 'schedule' else 'by ' ~ last_run.triggered_by }}{% if last_run.not_found %}, {{ last_run.not_found }} codes not found{% endif %}{% if last_run.errors %}, <a href="/activity">{{ last_run.errors|length }} problems</a>{% endif %}.{% else %}No run yet.{% endif %}
+    <p>{% if last_run %}Last run {{ last_run.started_at|nicedate }} {{ 'automatically' if last_run.triggered_by == 'schedule' else 'by ' ~ last_run.triggered_by }}{% if last_run.not_found %}, {{ last_run.not_found }} codes not found{% endif %}{% if last_run.not_sellable %}, {{ last_run.not_sellable }} left out because Amazon says we can't sell them{% endif %}{% if last_run.errors %}, <a href="/activity">{{ last_run.errors|length }} problems</a>{% endif %}.{% else %}No run yet.{% endif %}
       <span class="autorun">{% if auto.running %}<span class="pulse" aria-hidden="true"></span>Checking every supplier item now.
       {% elif auto.enabled and auto.active %}Next automatic run {{ 'in under a minute' if auto.due_now else 'at ' ~ (auto.next_due|when) }}, then every {{ auto.every_minutes }} minutes.
       {% elif not auto.enabled %}Automatic runs are off. <a href="/settings#schedule">Turn them on</a>.{% endif %}</span></p>
   </div>
   <form method="post" action="/run"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="btn btn-primary">Run the deal finder</button></form>
 </div>
+
+<form class="panel row" method="get" action="/planner" style="margin-bottom:14px">
+  <div class="field" style="margin:0"><label for="budget">How much do you want to spend? ($)</label><input id="budget" name="amount" type="text" inputmode="decimal" size="10" placeholder="2000" value="{{ request.session.get('budget', '') }}"></div>
+  <button class="btn btn-primary">Show me what to buy</button>
+  <span class="small muted">Picks the best deals for that amount, with links to each product.</span>
+</form>
 
 <dl class="ledger ledger-slim">
   <div><dt>Passing deals</dt><dd class="figure">{{ state.counts.pass }} <span class="of">of {{ state.counts.all }}</span>{% if summary.new %} <a class="of newlink" href="{{ qs({'status': 'pass', 'new': '1'}) }}">{{ summary.new }} new in the last day</a>{% endif %}</dd></div>
@@ -38,6 +44,7 @@
     <input type="search" name="q" value="{{ state.q }}" placeholder="Search title, brand, ASIN, UPC" aria-label="Search deals" class="grow">
     <select name="category" aria-label="Category"><option value="">All categories</option>{% for key, cat in cfg.categories.items() %}<option value="{{ key }}" {{ 'selected' if state.category == key }}>{{ cat.label }}</option>{% endfor %}</select>
     <select name="supplier" aria-label="Supplier"><option value="">All suppliers</option>{% for sid, name in suppliers %}<option value="{{ sid }}" {{ 'selected' if state.supplier == sid|string }}>{{ name }}</option>{% endfor %}</select>
+    <input type="text" inputmode="numeric" size="9" name="min_bought" value="{{ state.min_bought }}" placeholder="Bought/mo ≥" aria-label="Bought at least this many a month on Amazon" title="Only items Amazon customers buy at least this many times a month (all sellers)">
     <select name="sort" aria-label="Sort by">
       {% for key, label in [('roi', 'Sort: ROI'), ('self_prep_roi', 'Sort: self-prep ROI'), ('bought', 'Sort: bought per month'), ('net_profit', 'Sort: net profit'), ('margin', 'Sort: net margin'), ('pess', 'Sort: if it goes badly'), ('score', 'Sort: score'), ('velocity', 'Sort: sales speed'), ('spend', 'Sort: smallest order first'), ('title', 'Sort: name')] %}<option value="{{ key }}" {{ 'selected' if state.sort == key }}>{{ label }}</option>{% endfor %}
     </select>
@@ -54,8 +61,6 @@
           </select></label>
         <label>or a custom amount ($)
           <input type="text" inputmode="decimal" size="7" name="spend_custom" placeholder="2500"></label>
-        <label>Bought at least (a month, all sellers)
-          <input type="text" inputmode="numeric" size="6" name="min_bought" value="{{ state.min_bought }}" placeholder="300"></label>
         <button class="btn btn-small">Apply</button>
         <a class="small" href="/?status={{ state.status }}">Clear all</a>
       </div>
@@ -91,9 +96,12 @@
           {% if state.status == 'all' %}<span class="status status-{{ d.status }}">{{ d.status }}</span>{% endif %}
           {{ cfg.categories.get(d.category_key, {}).get('label', d.category_key) }}
           {% if d.review_status != 'new' %}<span class="chip {{ 'chip-ok' if d.review_status == 'approved' else '' }}">{{ d.review_status }} by {{ d.reviewed_by }}</span>{% endif %}
+          {% set rx = (d.econ or {}).get('restriction') %}{% if rx and rx.verdict == 'sell' %}<span class="chip chip-ok" title="Amazon says our account can list this new (checked {{ rx.checked_at|replace('T', ' ') }} UTC)">Can sell</span>{% endif %}
         </div>
         <div class="deal-meta">
           {{ d.supplier_name }}, {{ d.unit_cost|money }}
+          {% set plink = product_link(sup, d.code) %}{% if plink %}<a href="{{ plink }}" target="_blank" rel="noopener noreferrer">See on {{ d.supplier_name }} ↗</a>{% endif %}
+          {% if d.asin and not d.is_sample %}<a href="https://www.amazon.com/dp/{{ d.asin }}" target="_blank" rel="noopener noreferrer">Amazon ↗</a>{% endif %}
           {% if sup and sup.kind != 'watchlist' %}<span class="chip {{ 'chip-ok' if sup.status == 'approved' else ('chip-danger' if sup.status == 'rejected' else ('chip-warn' if sup.status != 'not_contacted' else '')) }}">{{ sup.status_label }}</span>{% endif %}
         </div>
         {% if d.status != 'pass' and d.reasons %}<div class="deal-meta neg">{{ d.reasons[0] }}</div>{% endif %}

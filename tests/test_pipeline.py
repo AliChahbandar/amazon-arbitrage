@@ -153,7 +153,7 @@ def test_a_failed_lookup_keeps_deals_and_review_notes(db_session, cfg, run):
 def test_rescore_follows_new_settings_and_keeps_the_rest(db_session, cfg, run):
     deal = db_session.scalars(select(Deal).where(Deal.status == "pass")).first()
     deal.review_status, deal.review_note = "approved", "order 5 cases"
-    deal.flags = [{"key": "stale", "label": "Not refreshed"}, *deal.flags, {"key": "gated_for_us", "label": "Gated for our account"}]
+    deal.flags = [{"key": "stale", "label": "Not refreshed"}, *deal.flags]
     deal.econ = {**deal.econ, "official_fees": {"total": 4.10}}
     run_id = deal.run_id
     db_session.flush()
@@ -164,7 +164,7 @@ def test_rescore_follows_new_settings_and_keeps_the_rest(db_session, cfg, run):
     again = db_session.get(Deal, deal.id)
     assert again.status == "fail" and again.passing_since is None and "under $500.00" in again.reasons[0]
     assert (again.review_status, again.review_note, again.run_id) == ("approved", "order 5 cases", run_id)
-    assert again.flags[0]["key"] == "stale" and again.flags[-1]["key"] == "gated_for_us"
+    assert again.flags[0]["key"] == "stale"
     assert again.econ["official_fees"] == {"total": 4.10}
 
 
@@ -293,3 +293,29 @@ def test_reports_keep_any_character_in_a_title(db_session, cfg, run, tmp_path):
     paths = write_reports(db_session, cfg, tmp_path)
     assert "Star ★ Sticker Set" in paths["deals"].read_text(encoding="utf-8-sig")
     assert "Star ★ Sticker Set" in paths["summary"].read_text(encoding="utf-8")
+
+
+def test_the_planner_weeks_limit_can_be_set_per_plan(db_session, cfg, today):
+    from arb.planner import PlanCandidate, plan_order
+
+    slow = PlanCandidate(deal_id=1, title="Slow seller", landed_cost=5.0, net_profit=10.0, pess_profit=9.0, base_storage=0.1,
+                         sale_price=30.0, my_monthly_share=10.0, length_in=6, width_in=4, height_in=2, weight_lb=0.5)
+    short = plan_order([slow], 10_000, cfg, max_weeks=8)
+    long = plan_order([slow], 10_000, cfg, max_weeks=26)
+    assert short.lines[0].units == int(10 / 4.345 * 8) and short.lines[0].weeks_to_sell <= 8
+    assert long.lines[0].units > short.lines[0].units
+
+
+def test_the_planner_can_cap_the_share_of_money_in_one_item(cfg):
+    from arb.planner import PlanCandidate, plan_order
+
+    def item(i, profit):
+        return PlanCandidate(deal_id=i, title=f"Item {i}", landed_cost=10.0, net_profit=profit, pess_profit=profit - 1,
+                             base_storage=0.1, sale_price=40.0, my_monthly_share=500.0, length_in=6, width_in=4,
+                             height_in=2, weight_lb=0.5)
+    best, other, pricey = item(1, 20.0), item(2, 8.0), item(3, 30.0).model_copy(update={"min_order_units": 50})
+    piled = plan_order([best, other], 1000, cfg, max_share_pct=100)
+    assert [line.deal_id for line in piled.lines] == [1]                       # no cap: the best item takes it all
+    spread = plan_order([best, other, pricey], 1000, cfg, max_share_pct=40)
+    assert max(line.spend for line in spread.lines) <= 400 + 1e-6               # no item over 40% of $1,000
+    assert 3 not in [line.deal_id for line in spread.lines]                    # its $500 minimum order breaks the cap

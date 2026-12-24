@@ -83,7 +83,9 @@
       <h3>Data sources</h3>
       <dl class="kv">
         <dt>Market data</dt><dd>{% if market_mode == 'api' %}<span class="chip chip-ok">Keepa API</span> live data.{% elif market_mode == 'upload' %}<span class="chip chip-ok">Keepa uploads</span> from the exports below.{% elif market_mode == 'sample' %}<span class="chip chip-warn">sample data</span> <code>ARB_FORCE_MOCK=true</code> in <code>.env</code>: every product and price is invented.{% else %}<span class="chip chip-warn">none</span> No Keepa key and no Keepa upload, so no prices or deals. Upload a Keepa export below.{% endif %}</dd>
-        <dt>Amazon SP-API</dt><dd>{% if env.spapi_enabled %}<span class="chip chip-ok">on</span>{% else %}<span class="chip">off</span> Turn on once the seller account is live (<code>docs/SPAPI_SETUP.md</code>).{% endif %}</dd>
+        <dt>Amazon SP-API</dt><dd>{% if amazon_check_on %}<span class="chip chip-ok">on</span> Every deal that makes the money rules is checked on Amazon; anything our account can't sell is left out. Answers are kept a day.
+          <form method="post" action="/settings/amazon-check/reset" style="display:inline"><input type="hidden" name="csrf_token" value="{{ csrf }}"><button class="linkbtn">Check every deal again now</button></form> (after a brand approval comes through)
+          {% else %}<span class="chip">off</span> Connect it so every deal is checked on Amazon and anything our account can't sell is left out (<code>docs/SPAPI_SETUP.md</code>).{% endif %}</dd>
         <dt>Email sending</dt><dd>{% if env.smtp_configured %}<span class="chip chip-ok">ready</span> from {{ env.smtp_from_email }}{% else %}<span class="chip">not set up</span> Drafts can still be copied and sent by hand.{% endif %}</dd>
         <dt>Cookies</dt><dd>{% if env.https_only %}Secure (HTTPS only){% else %}Local mode. Set <code>HTTPS_ONLY=true</code> when hosted.{% endif %}</dd>
       </dl>

@@ -1,8 +1,15 @@
 # Amazon SP-API setup
 
-SP-API is **off** until your seller account is live. The app works without it: fees come from the config
-model and gating is flagged from the brand list. Turning it on adds Amazon's own fee estimate to passing
-deals and a "gated for our account" flag.
+SP-API is **off** until you connect it. The app works without it, but it cannot tell which products your
+account is allowed to sell, and every page says so. Turning it on does two things:
+
+- **Every deal that makes the money rules is checked on Amazon** (Listings Restrictions), after each upload and
+  on every hourly run. A deal only shows as passing once Amazon says your account can list it new. A product
+  Amazon says you can't sell (no applications taken) is left out of the app altogether; each run says how many.
+  "Needs approval" deals stay out of the passing list but can be found under **All**, with Amazon's reason and
+  its Apply-to-sell link on the deal's breakdown. Answers are kept for a day; after an approval comes through,
+  use **Settings > Check every deal again now**.
+- Passing deals get Amazon's own fee estimate next to the app's.
 
 Nothing in this integration lists, prices, buys or changes anything on Amazon. It makes two read-only
 calls: `getMyFeesEstimates` and `getListingsRestrictions`.
@@ -29,8 +36,9 @@ calls: `getMyFeesEstimates` and `getListingsRestrictions`.
    ```
 
    `ATVPDKIKX0DER` is the US marketplace.
-8. Restart and run `./run doctor`, then `./run run`. Passing deals now show "Amazon's own estimate" under
-   the breakdown, and restricted listings get a red flag.
+8. Restart (`run.cmd serve` on Windows) and run `run.cmd doctor`, then press **Run** on the Deals page. The first
+   check asks Amazon about every deal worth buying, about 4 a second, so a few hundred deals take a minute or
+   two. Passing deals then carry a green "Can sell" chip; the rest are under the **All** tab with the reason.
 
 ## Limits the client respects
 
