@@ -14,7 +14,7 @@ class PrepCost(BaseModel):
     center_name: str
     state: str | None = None
     base_fee: float = 0.0            # per-unit prep / FNSKU label at our volume tier
-    extras: float = 0.0              # poly bag, bundling
+    extras: float = 0.0              # poly bag, bundling, hazmat handling
     minimum_allocation: float = 0.0  # share of a monthly minimum we would not reach
     monthly_fee_allocation: float = 0.0
     setup_allocation: float = 0.0
@@ -44,6 +44,7 @@ def prep_cost_per_unit(
     *,
     needs_polybag: bool = False,
     is_bundle: bool = False,
+    hazmat: bool = False,
     monthly_units: int | None = None,
 ) -> PrepCost:
     center = cfg.prep_centers[center_key]
@@ -89,6 +90,12 @@ def prep_cost_per_unit(
             notes.append("Bundling fee not published.")
         else:
             extras += float(fee)
+    if hazmat:
+        fee = center.get("hazmat_fee")
+        if fee is None:
+            notes.append("Hazmat fee not published; ask whether they take hazmat and what it costs.")
+        else:
+            extras += float(fee)
 
     per_unit = price + extras
     # Paying for units we do not send: spread the shortfall over the units we do send.
@@ -115,9 +122,12 @@ def prep_cost_per_unit(
     return result
 
 
-def compare_prep_centers(cfg: Config, *, needs_polybag: bool = False, is_bundle: bool = False) -> list[PrepCost]:
+def compare_prep_centers(
+    cfg: Config, *, needs_polybag: bool = False, is_bundle: bool = False, hazmat: bool = False
+) -> list[PrepCost]:
     """All centers, cheapest usable one first; unpriced and ineligible ones last."""
     rows = [
-        prep_cost_per_unit(key, cfg, needs_polybag=needs_polybag, is_bundle=is_bundle) for key in cfg.prep_centers
+        prep_cost_per_unit(key, cfg, needs_polybag=needs_polybag, is_bundle=is_bundle, hazmat=hazmat)
+        for key in cfg.prep_centers
     ]
     return sorted(rows, key=lambda r: (not r.priced, not r.eligible, r.total))

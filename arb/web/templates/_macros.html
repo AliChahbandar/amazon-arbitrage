@@ -56,7 +56,7 @@
       Fee card: {{ e.base.rate_cards|join(' then ') }}.
       {% if e.self_prep %}If we prep it: no prep-center fee, {{ e.self_prep.prep_fees|money }} of our own supplies, and we ship to Amazon ourselves; our time is not counted.{% endif %}
     </p>
-    {% for n in e.pessimistic.notes + e.base.notes %}{% if loop.first %}<ul class="small muted" style="margin:0;padding-left:18px">{% endif %}<li>{{ n }}</li>{% if loop.last %}</ul>{% endif %}{% endfor %}
+    {% for n in (e.pessimistic.notes + e.base.notes)|unique %}{% if loop.first %}<ul class="small muted" style="margin:0;padding-left:18px">{% endif %}<li>{{ n }}</li>{% if loop.last %}</ul>{% endif %}{% endfor %}
     {% if e.official_fees %}<p class="small" style="margin-top:8px">Amazon's own estimate (SP-API): referral {{ e.official_fees.referral_fee|money }}, FBA {{ e.official_fees.fba_fee|money }}.</p>{% endif %}
 
     <h3 style="margin-top:18px">Prep center comparison</h3>

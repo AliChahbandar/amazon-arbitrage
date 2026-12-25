@@ -545,3 +545,27 @@ def test_deals_link_to_the_supplier_product_page(signed_in):
         signed_in.post(f"{path}/update", data={"status": "not_contacted", "product_url": bad, "csrf_token": token(signed_in, path)})
         with session_scope() as session:
             assert session.get(Supplier, supplier_id).product_url == url          # refused, left as it was
+
+
+def test_a_cost_note_is_listed_once(signed_in):
+    """The pessimistic and base cases often carry the same note (hazmat, 2027 estimate); show it once."""
+    from sqlalchemy import select
+
+    from arb.db import session_scope
+    from arb.models import Deal
+
+    note = "Hazmat: priced with Amazon's dangerous-goods fulfillment and storage rates."
+    with session_scope() as session:
+        deal = session.scalars(select(Deal).where(Deal.status == "pass")).first()
+        deal_id, original = deal.id, deal.econ
+        econ = {**deal.econ}
+        econ["base"] = {**econ["base"], "notes": [note]}
+        econ["pessimistic"] = {**econ["pessimistic"], "notes": ["Slow seller note.", note]}
+        deal.econ = econ
+    try:
+        detail = signed_in.get(f"/deals/{deal_id}/detail").text
+        assert detail.count("dangerous-goods fulfillment and storage rates") == 1
+        assert "Slow seller note." in detail
+    finally:
+        with session_scope() as session:
+            session.get(Deal, deal_id).econ = original

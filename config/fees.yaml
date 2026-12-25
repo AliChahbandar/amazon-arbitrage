@@ -240,6 +240,127 @@ inbound_placement:
     - {max_lb: 42, range: [4.70, 5.60]}
     - {max_lb: 50, range: [5.50, 6.50]}
 
+# ------------------------------------------- dangerous goods (hazmat) rates
+# Used instead of the normal cards and storage rates when Amazon's catalog lists the item as dangerous goods
+# (or, when the Keepa file had no hazmat column, its title names a hazmat word). Same layout as above.
+dangerous_goods:
+  fulfillment_rate_cards:
+    - id: us_2026_dg_nonpeak
+      label: "Dangerous goods: 2026 non-peak (Jan 15 - Oct 14, 2026)"
+      effective_from: 2026-01-15
+      effective_to: 2026-10-14
+      source_url: https://amzprep.com/amazon-fba-fees/
+      cross_check_url: https://ecombrainly.com/amazon-fees-for-seller/   # and megaficus.com/en/blog/amazon-fba-rates/: same numbers
+      checked: 2026-12-23
+      verified_against_amazon: false
+      estimated: false
+      small_standard:
+        - {max_oz: 2,  fees: [3.40, 4.29, 4.55]}
+        - {max_oz: 4,  fees: [3.43, 4.36, 4.62]}
+        - {max_oz: 6,  fees: [3.48, 4.37, 4.63]}
+        - {max_oz: 8,  fees: [3.55, 4.43, 4.69]}
+        - {max_oz: 10, fees: [3.64, 4.55, 4.81]}
+        - {max_oz: 12, fees: [3.65, 4.61, 4.87]}
+        - {max_oz: 14, fees: [3.73, 4.72, 4.98]}
+        - {max_oz: 16, fees: [3.77, 4.78, 5.04]}
+      large_standard:
+        - {max_oz: 4,  fees: [3.73, 4.55, 4.81]}
+        - {max_oz: 8,  fees: [3.94, 4.76, 5.02]}
+        - {max_oz: 12, fees: [4.17, 4.99, 5.25]}
+        - {max_oz: 16, fees: [4.37, 5.19, 5.45]}
+        - {max_oz: 20, fees: [4.82, 5.64, 5.90]}
+        - {max_oz: 24, fees: [5.20, 6.02, 6.28]}
+        - {max_oz: 28, fees: [5.35, 6.17, 6.43]}
+        - {max_oz: 32, fees: [5.49, 6.31, 6.57]}
+        - {max_oz: 36, fees: [5.56, 6.38, 6.64]}
+        - {max_oz: 40, fees: [5.74, 6.56, 6.82]}
+        - {max_oz: 44, fees: [5.90, 6.72, 6.98]}
+        - {max_oz: 48, fees: [6.31, 7.13, 7.39]}
+      large_standard_over_3lb:
+        base: [6.61, 7.43, 7.69]
+        per_interval: 0.08
+        interval_oz: 4
+      bulky:
+        small_bulky: {base: [7.50, 8.27, 8.27], per_lb: 0.38, first_lb: 1}
+        large_bulky: {base: [9.30, 10.07, 10.07], per_lb: 0.38, first_lb: 1}
+      extra_large:
+        - {max_lb: 50,   base: [27.67, 28.44, 28.44],   per_lb: 0.38, first_lb: 1}
+        - {max_lb: 70,   base: [39.76, 40.53, 40.53],   per_lb: 0.75, first_lb: 51}
+        - {max_lb: 150,  base: [57.68, 58.45, 58.45],   per_lb: 0.75, first_lb: 71}
+        - {max_lb: null, base: [218.76, 219.53, 219.53], per_lb: 0.19, first_lb: 151}
+
+    - id: us_2026_dg_peak
+      label: "Dangerous goods: holiday peak (Oct 15, 2026 - Jan 14, 2027)"
+      effective_from: 2026-10-15
+      effective_to: 2027-01-14
+      source_url: https://amzprep.com/holiday-peak-fulfillment-fees/
+      cross_check_url: https://ecombrainly.com/amazon-fees-for-seller/   # same numbers; per-lb amounts from here
+      checked: 2026-12-23
+      verified_against_amazon: false
+      estimated: false
+      small_standard:
+        - {max_oz: 2,  fees: [3.74, 4.63, 4.89]}
+        - {max_oz: 4,  fees: [3.80, 4.73, 4.99]}
+        - {max_oz: 6,  fees: [3.88, 4.77, 5.03]}
+        - {max_oz: 8,  fees: [3.98, 4.86, 5.12]}
+        - {max_oz: 10, fees: [4.10, 5.01, 5.27]}
+        - {max_oz: 12, fees: [4.14, 5.10, 5.36]}
+        - {max_oz: 14, fees: [4.25, 5.24, 5.50]}
+        - {max_oz: 16, fees: [4.32, 5.33, 5.59]}
+      large_standard:
+        - {max_oz: 4,  fees: [4.32, 5.14, 5.40]}
+        - {max_oz: 8,  fees: [4.56, 5.38, 5.64]}
+        - {max_oz: 12, fees: [4.82, 5.64, 5.90]}
+        - {max_oz: 16, fees: [5.04, 5.86, 6.12]}
+        - {max_oz: 20, fees: [5.51, 6.33, 6.59]}
+        - {max_oz: 24, fees: [5.91, 6.73, 6.99]}
+        - {max_oz: 28, fees: [6.08, 6.90, 7.16]}
+        - {max_oz: 32, fees: [6.24, 7.06, 7.32]}
+        - {max_oz: 36, fees: [6.33, 7.15, 7.41]}
+        - {max_oz: 40, fees: [6.53, 7.35, 7.61]}
+        - {max_oz: 44, fees: [6.70, 7.52, 7.78]}
+        - {max_oz: 48, fees: [7.12, 7.94, 8.20]}
+      large_standard_over_3lb:
+        base: [7.51, 8.33, 8.59]
+        per_interval: 0.08
+        interval_oz: 4
+      bulky:
+        small_bulky: {base: [9.06, 9.83, 9.83], per_lb: 0.38, first_lb: 1}
+        large_bulky: {base: [10.86, 11.63, 11.63], per_lb: 0.38, first_lb: 1}
+      extra_large:
+        - {max_lb: 50,   base: [31.71, 32.48, 32.48],   per_lb: 0.38, first_lb: 1}
+        - {max_lb: 70,   base: [43.86, 44.63, 44.63],   per_lb: 0.75, first_lb: 51}
+        - {max_lb: 150,  base: [64.04, 64.81, 64.81],   per_lb: 0.75, first_lb: 71}
+        - {max_lb: null, base: [230.84, 231.61, 231.61], per_lb: 0.19, first_lb: 151}
+
+    # No 2027 standard-size hazmat table was found (only bulky and oversize, under a new tier layout),
+    # so this is the 2026 hazmat non-peak card plus the same announced increases as the normal 2027 card. ESTIMATE.
+    - id: us_2027_dg_estimated
+      label: "Dangerous goods: 2027 (from Jan 15, 2027) - ESTIMATED from announced increases"
+      effective_from: 2027-01-15
+      effective_to: null
+      source_url: https://amzprep.com/amazon-fba-fees/
+      checked: 2026-12-23
+      verified_against_amazon: false
+      estimated: true
+      derived_from: us_2026_dg_nonpeak
+      uplift:
+        small_standard: [0.20, 0.40, 0.70]
+        large_standard: [0.12, 0.12, 0.47]
+        bulky: [0.19, 0.19, 0.19]
+        extra_large: [0.19, 0.19, 0.19]
+
+  storage:
+    label: "Dangerous goods storage"
+    source_url: https://amzprep.com/amazon-fba-fees/
+    cross_check_url: https://www.goatconsulting.com/amazon-fulfillment/amazon-fba-fee-changes-for-2026
+    checked: 2026-12-23
+    verified_against_amazon: false
+    note: "The source says these apply through Jan 31, 2027. The storage utilization surcharge does not apply to dangerous goods."
+    monthly_per_cubic_foot:
+      standard: {jan_sep: 0.99, oct_dec: 3.63}
+      bulky: {jan_sep: 0.78, oct_dec: 2.43}
+
 # -------------------------------------------------- facts shown, not charged
 informational:
   amazon_prep_service_ended: 2026-01-01   # Amazon no longer preps or labels; a prep center is required

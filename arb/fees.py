@@ -133,8 +133,17 @@ def _resolve_card(card: dict[str, Any], fees: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def _cards(fees: dict[str, Any], dangerous_goods: bool = False) -> list[dict[str, Any]]:
+    """The normal fulfillment cards, or the dangerous-goods (hazmat) cards when the fee file has them."""
+    if dangerous_goods:
+        cards = (fees.get("dangerous_goods") or {}).get("fulfillment_rate_cards")
+        if cards:
+            return cards
+    return fees["fulfillment_rate_cards"]
+
+
 def _build_card(card: dict[str, Any], fees: dict[str, Any]) -> dict[str, Any]:
-    base = next(c for c in fees["fulfillment_rate_cards"] if c["id"] == card["derived_from"])
+    base = next(c for c in [*_cards(fees), *_cards(fees, True)] if c["id"] == card["derived_from"])
     out = copy.deepcopy(base)
     out.update({k: v for k, v in card.items() if k not in {"derived_from", "uplift"}})
     uplift = card.get("uplift", {})
@@ -155,9 +164,9 @@ def _build_card(card: dict[str, Any], fees: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def rate_card_for(on_date: dt.date, fees: dict[str, Any]) -> dict[str, Any]:
-    """The fulfillment rate card in effect on a date."""
-    cards = fees["fulfillment_rate_cards"]
+def rate_card_for(on_date: dt.date, fees: dict[str, Any], *, dangerous_goods: bool = False) -> dict[str, Any]:
+    """The fulfillment rate card in effect on a date (the hazmat card for dangerous goods)."""
+    cards = _cards(fees, dangerous_goods)
     chosen = None
     for card in cards:
         start, end = _as_date(card["effective_from"]), _as_date(card.get("effective_to"))
@@ -183,12 +192,14 @@ class FulfillmentFee:
     estimated: bool
 
 
-def fulfillment_fee(price: float, dims: Dimensions, on_date: dt.date, fees: dict[str, Any]) -> FulfillmentFee:
+def fulfillment_fee(
+    price: float, dims: Dimensions, on_date: dt.date, fees: dict[str, Any], *, dangerous_goods: bool = False
+) -> FulfillmentFee:
     tier = classify_size_tier(dims, fees)
     weight_lb = shipping_weight_lb(dims, tier, fees)
     weight_oz = weight_lb * OZ_PER_LB
     band = price_band_index(price, fees)
-    card = rate_card_for(on_date, fees)
+    card = rate_card_for(on_date, fees, dangerous_goods=dangerous_goods)
 
     if tier == "small_standard":
         rows = card["small_standard"]
@@ -254,8 +265,12 @@ def referral_pct(price: float, category: dict[str, Any]) -> float:
 
 
 # --------------------------------------------------------------- storage
-def storage_rate_per_cubic_ft(on_date: dt.date, tier_id: str, fees: dict[str, Any]) -> float:
+def storage_rate_per_cubic_ft(
+    on_date: dt.date, tier_id: str, fees: dict[str, Any], *, dangerous_goods: bool = False
+) -> float:
     rates = fees["storage"]["monthly_per_cubic_foot"]
+    if dangerous_goods:
+        rates = ((fees.get("dangerous_goods") or {}).get("storage") or {}).get("monthly_per_cubic_foot") or rates
     group = rates["standard"] if tier_id in ("small_standard", "large_standard") else rates["bulky"]
     return float(group["oct_dec"] if on_date.month >= 10 else group["jan_sep"])
 
@@ -275,6 +290,7 @@ def storage_fee_per_unit(
     fees: dict[str, Any],
     *,
     min_months: float = 0.5,
+    dangerous_goods: bool = False,
 ) -> float:
     """Average storage cost per unit for stock that arrives on `start` and sells evenly over `months_to_sell`.
 
@@ -288,11 +304,11 @@ def storage_fee_per_unit(
     for day in range(days):
         remaining = 1.0 - (day + 0.5) / days
         on_date = start + dt.timedelta(days=day)
-        daily = storage_rate_per_cubic_ft(on_date, tier_id, fees) / DAYS_PER_MONTH
+        daily = storage_rate_per_cubic_ft(on_date, tier_id, fees, dangerous_goods=dangerous_goods) / DAYS_PER_MONTH
         aged_rate, aged_unit_min = _aged_surcharge(day + 1, fees)
         aged_daily = max(aged_rate * volume, aged_unit_min) / DAYS_PER_MONTH
         total += remaining * (daily * volume + aged_daily)
-    floor = storage_rate_per_cubic_ft(start, tier_id, fees) * volume * min_months
+    floor = storage_rate_per_cubic_ft(start, tier_id, fees, dangerous_goods=dangerous_goods) * volume * min_months
     return money(max(total, floor))
 
 
@@ -356,5 +372,10 @@ def audit_fees(fees: dict[str, Any], today: dt.date | None = None) -> list[dict[
         add(f"Fulfillment card: {card.get('label', card['id'])}", card)
     add("Fuel and logistics surcharge", fees["fuel_surcharge"])
     add("Storage fees", fees["storage"])
+    dangerous = fees.get("dangerous_goods") or {}
+    for card in dangerous.get("fulfillment_rate_cards", []):
+        add(f"Fulfillment card: {card.get('label', card['id'])}", card)
+    if dangerous.get("storage"):
+        add(dangerous["storage"].get("label", "Dangerous goods storage"), dangerous["storage"])
     add("Inbound placement fees", fees["inbound_placement"])
     return rows

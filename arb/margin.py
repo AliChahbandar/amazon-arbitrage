@@ -93,6 +93,7 @@ class ProfitInput(BaseModel):
     placement_estimate: str | None = None  # low | mid | high
     scenario: str = "base"
     price_includes_shipping: bool = False  # the supplier's price already covers delivery to us or the prep center
+    dangerous_goods: bool = False          # hazmat: Amazon's dangerous-goods fee card and storage rates
 
     @property
     def dims(self) -> Dimensions:
@@ -139,19 +140,22 @@ def compute_profit(inp: ProfitInput, cfg: Config, *, prep: PrepCost | None = Non
     # Fulfillment fee and fuel surcharge, averaged over the weeks the stock is expected to sell in,
     # so a batch that sells across a rate-card change is charged a blend of both cards.
     samples = _sample_dates(inp.sell_start, inp.months_to_sell)
-    results = [F.fulfillment_fee(inp.sale_price, dims, d, fees) for d in samples]
+    dg = inp.dangerous_goods
+    results = [F.fulfillment_fee(inp.sale_price, dims, d, fees, dangerous_goods=dg) for d in samples]
     fba = money(sum(r.fee for r in results) / len(results))
     fuel = money(sum(F.fuel_surcharge(r.fee, d, fees) for r, d in zip(results, samples)) / len(results))
     first = results[0]
     cards = list(dict.fromkeys(r.card_label for r in results))
     if any(r.estimated for r in results):
         notes.append("Part of the selling window uses the estimated 2027 fee card.")
+    if dg:
+        notes.append("Hazmat: priced with Amazon's dangerous-goods fulfillment and storage rates.")
 
     center_key = inp.prep_center_key or costs.default_prep_center
     if center_key not in cfg.prep_centers:
         center_key = costs.default_prep_center
     prep = prep or prep_cost_per_unit(
-        center_key, cfg, needs_polybag=bool(category.get("needs_polybag")), is_bundle=inp.is_bundle
+        center_key, cfg, needs_polybag=bool(category.get("needs_polybag")), is_bundle=inp.is_bundle, hazmat=dg
     )
     notes.extend(prep.notes)
 
@@ -181,7 +185,7 @@ def compute_profit(inp: ProfitInput, cfg: Config, *, prep: PrepCost | None = Non
         ship_to_amazon=ship_out,
         storage=F.storage_fee_per_unit(
             dims, first.size_tier, inp.sell_start, inp.months_to_sell, fees,
-            min_months=costs.scenario.min_storage_months,
+            min_months=costs.scenario.min_storage_months, dangerous_goods=dg,
         ),
         returns_reserve=money(inp.sale_price * returns_pct / 100.0),
         defect_buffer=money(inp.unit_cost * costs.reserves.defect_buffer_pct / 100.0),
@@ -292,6 +296,7 @@ def compute_economics(
     is_bundle: bool = False,
     with_prep_comparison: bool = True,
     price_includes_shipping: bool = False,
+    dangerous_goods: bool = False,
 ) -> DealEconomics:
     """Base, today, pessimistic, FBM and self-prep scenarios plus the prep-center comparison for one deal."""
     costs = cfg.costs
@@ -300,7 +305,7 @@ def compute_economics(
     common: dict[str, Any] = dict(
         unit_cost=unit_cost, category_key=category_key, length_in=dims.length_in, width_in=dims.width_in,
         height_in=dims.height_in, weight_lb=dims.weight_lb, sell_start=sell_start, is_bundle=is_bundle,
-        price_includes_shipping=price_includes_shipping,
+        price_includes_shipping=price_includes_shipping, dangerous_goods=dangerous_goods,
     )
     base = compute_profit(ProfitInput(sale_price=price_avg90, months_to_sell=months, scenario="base", **common), cfg)
     today_price = price_today if price_today and price_today > 0 else price_avg90
@@ -330,7 +335,9 @@ def compute_economics(
     cheapest_key, gain = None, 0.0
     if with_prep_comparison:
         default_key = costs.default_prep_center
-        for pc in compare_prep_centers(cfg, needs_polybag=bool(category.get("needs_polybag")), is_bundle=is_bundle):
+        for pc in compare_prep_centers(
+            cfg, needs_polybag=bool(category.get("needs_polybag")), is_bundle=is_bundle, hazmat=dangerous_goods,
+        ):
             if not pc.priced:
                 comparison.append(PrepComparison(
                     center_key=pc.center_key, center_name=pc.center_name, state=pc.state, prep_per_unit=0.0,

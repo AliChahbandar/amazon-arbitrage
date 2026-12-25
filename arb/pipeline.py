@@ -31,8 +31,8 @@ from .models import Deal, Run, Supplier, SupplierItem, utcnow
 from .paths import data_dir
 from .packsize import PackResolution, pack_adjusted_unit_cost, resolve_pack
 from .scoring import (
-    Flag, QuantityPlan, build_flags, evaluate, fast_seller_flag, low_stock_flag, my_share_of_sales, score_deal,
-    self_prep_passes, suggest_quantity, too_good_flag,
+    Flag, QuantityPlan, build_flags, evaluate, fast_seller_flag, is_dangerous_goods, low_stock_flag, my_share_of_sales,
+    score_deal, self_prep_passes, suggest_quantity, too_good_flag,
 )
 from .settings import get_env
 from .sources.base import MarketSource, get_market_source
@@ -125,7 +125,7 @@ def analyze_market(item: ItemInput, market: MarketData, cfg: Config, today: dt.d
         dims=Dimensions(market.length_in, market.width_in, market.height_in, market.weight_lb),
         price_avg90=market.price_avg90, price_today=market.price_today, price_low90=market.price_low90,
         sell_start=arrival, months_to_sell=plan.months_to_sell, is_bundle=pack.needs_bundling,
-        price_includes_shipping=item.price_includes_shipping,
+        price_includes_shipping=item.price_includes_shipping, dangerous_goods=is_dangerous_goods(market, cfg.rules),
     )
     flags = build_flags(
         market, pack, econ, plan, cfg, supplier_title=item.title, supplier_brand=item.brand, today=today, arrival=arrival,

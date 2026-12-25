@@ -119,6 +119,20 @@ def is_gated_brand(brand: str, title: str, rules: Rules) -> str | None:
     return None
 
 
+def hazmat_word(title: str, rules: Rules) -> str | None:
+    """The first hazmat keyword (aerosol, perfume, ...) in a title, if any."""
+    low = title.lower()
+    return next((w for w in rules.flags.hazmat_keywords if re.search(rf"\b{re.escape(w)}\b", low)), None)
+
+
+def is_dangerous_goods(market: MarketData, rules: Rules) -> bool:
+    """Price this listing with Amazon's hazmat fees? Amazon's own classification decides when the data has it;
+    only when it is missing does a hazmat word in the title count."""
+    if market.is_hazmat:
+        return True
+    return not market.hazmat_checked and hazmat_word(market.title, rules) is not None
+
+
 def build_flags(
     market: MarketData,
     pack: PackResolution,
@@ -135,13 +149,17 @@ def build_flags(
     category = cfg.category(market.category_key)
     flags: list[Flag] = []
 
-    hazmat_word = next((w for w in rules.flags.hazmat_keywords if re.search(rf"\b{re.escape(w)}\b", market.title.lower())), None)
-    if market.is_hazmat or hazmat_word:
-        flags.append(Flag(
-            key="hazmat", label="Hazmat", level="danger",
-            detail=f"Catalog marks this as dangerous goods ({market.hazmat_type})." if market.is_hazmat
-            else f"Title contains '{hazmat_word}'. Needs dangerous-goods approval and costs more to fulfil.",
-        ))
+    word = hazmat_word(market.title, rules)
+    if market.is_hazmat or word:
+        if market.is_hazmat:
+            detail = f"Catalog marks this as dangerous goods ({market.hazmat_type})."
+        else:
+            detail = f"Title contains '{word}'. Needs dangerous-goods approval and costs more to fulfil."
+        if is_dangerous_goods(market, rules):
+            detail += " Profit is worked out with Amazon's dangerous-goods fees and the prep center's hazmat charge."
+        else:
+            detail += " Amazon's catalog does not list it as dangerous goods, so normal fees are used."
+        flags.append(Flag(key="hazmat", label="Hazmat", level="danger", detail=detail))
 
     elif not market.hazmat_checked:
         flags.append(Flag(

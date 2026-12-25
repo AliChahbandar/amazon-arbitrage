@@ -36,6 +36,7 @@ prep_centers:
     polybag_fee: 0.0
     bubble_wrap_fee: 0.0          # bubble bag included; extra bubble wrap $1.00 each
     bundle_fee: 1.00              # $2.25 for a bundle of 2 including the $1.25 unit fee; $3.00 for 3-5 units
+    hazmat_fee: 0.0                # hazmat is in its list of what the unit price includes
     sticker_removal_fee: 0.0
     receiving_fee_per_unit: 0.0   # only for units under 12 in and 5 lb; heavier or larger units pay $1-$20 each (notes)
     case_forwarding_per_box: null
@@ -75,6 +76,7 @@ prep_centers:
     polybag_fee: 0.20             # 3x6 to 12x18; larger bags $1.00
     bubble_wrap_fee: 0.50         # bubble bag; bubble wrap large $1.00, extra large $1.50
     bundle_fee: 0.50              # per bundle of up to 3 items, +$0.10 per item after 3
+    hazmat_fee: null
     sticker_removal_fee: 0.0
     receiving_fee_per_unit: 0.0
     case_forwarding_per_box: null
@@ -104,6 +106,7 @@ prep_centers:
     polybag_fee: 0.0
     bubble_wrap_fee: 0.35
     bundle_fee: 0.25              # per additional unit
+    hazmat_fee: null
     sticker_removal_fee: null
     receiving_fee_per_unit: 0.0
     case_forwarding_per_box: null
@@ -135,6 +138,7 @@ prep_centers:
     polybag_fee: 0.0
     bubble_wrap_fee: 0.35         # small; medium $0.50, large $0.75
     bundle_fee: 0.35              # a bundle of 1-4 is a flat $1.15 in place of the $0.80 labeling fee
+    hazmat_fee: null
     sticker_removal_fee: null
     receiving_fee_per_unit: 0.0
     case_forwarding_per_box: 2.50 # small parcel; LTL $2.00
@@ -164,6 +168,7 @@ prep_centers:
     polybag_fee: 0.15
     bubble_wrap_fee: 0.70
     bundle_fee: 0.55
+    hazmat_fee: null
     sticker_removal_fee: null
     receiving_fee_per_unit: 0.0
     case_forwarding_per_box: 6.50 # carton receiving $3.25-$4.25 plus carton shipping $3.25-$4.25
@@ -194,6 +199,7 @@ prep_centers:
     polybag_fee: null
     bubble_wrap_fee: null
     bundle_fee: null
+    hazmat_fee: null
     sticker_removal_fee: null
     receiving_fee_per_unit: null
     case_forwarding_per_box: 1.50
@@ -231,6 +237,7 @@ prep_centers:
     polybag_fee: 0.0              # standard bag included; XL poly bag $0.80
     bubble_wrap_fee: null         # $0.28 per cubic foot
     bundle_fee: 0.60              # up to 6 items; up to 12 $1.55; up to 20 $2.50
+    hazmat_fee: 1.25               # 'Hazmat +$1.25' on its pricing page
     sticker_removal_fee: null
     receiving_fee_per_unit: 0.0
     case_forwarding_per_box: null # forwarding priced per unit: $1.70 under 200 units, $1.40 at 500+
@@ -266,6 +273,7 @@ prep_centers:
     polybag_fee: 0.0
     bubble_wrap_fee: 0.0
     bundle_fee: 1.75              # a bundle of up to 5 counts as 2 units
+    hazmat_fee: null
     sticker_removal_fee: 0.0
     receiving_fee_per_unit: null
     case_forwarding_per_box: null
@@ -295,6 +303,7 @@ prep_centers:
     polybag_fee: null                     # not listed (only a $0.20 poly mailer); ask
     bubble_wrap_fee: 0.30                 # per square foot, not per unit
     bundle_fee: 0.25                      # per additional unit in a multipack / bundle
+    hazmat_fee: null
     sticker_removal_fee: null
     receiving_fee_per_unit: null
     case_forwarding_per_box: null

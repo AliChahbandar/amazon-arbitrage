@@ -29,6 +29,7 @@ prep_centers:
     polybag_fee: 0.0
     bubble_wrap_fee: 0.0
     bundle_fee: 1.00              # $2.25 for a bundle of 2 including the $1.25 unit fee
+    hazmat_fee: 0.0
     sticker_removal_fee: 0.0
     receiving_fee_per_unit: 0.0
     case_forwarding_per_box: null
@@ -68,6 +69,7 @@ prep_centers:
     polybag_fee: 0.20
     bubble_wrap_fee: 0.50
     bundle_fee: 0.50
+    hazmat_fee: null
     sticker_removal_fee: 0.0
     receiving_fee_per_unit: 0.0
     case_forwarding_per_box: null
@@ -97,6 +99,7 @@ prep_centers:
     polybag_fee: 0.0
     bubble_wrap_fee: 0.35
     bundle_fee: 0.25
+    hazmat_fee: null
     sticker_removal_fee: null
     receiving_fee_per_unit: 0.0
     case_forwarding_per_box: null
@@ -126,6 +129,7 @@ prep_centers:
     polybag_fee: 0.0
     bubble_wrap_fee: 0.35
     bundle_fee: 0.35              # bundle of 1-4 units is $1.15 flat for wholesale instead of $0.80 labeling
+    hazmat_fee: null
     sticker_removal_fee: null
     receiving_fee_per_unit: 0.0
     case_forwarding_per_box: 2.50
@@ -155,6 +159,7 @@ prep_centers:
     polybag_fee: 0.15
     bubble_wrap_fee: 0.70
     bundle_fee: 0.55
+    hazmat_fee: null
     sticker_removal_fee: null
     receiving_fee_per_unit: 0.0
     case_forwarding_per_box: 3.25
@@ -185,6 +190,7 @@ prep_centers:
     polybag_fee: null
     bubble_wrap_fee: null
     bundle_fee: null
+    hazmat_fee: null
     sticker_removal_fee: null
     receiving_fee_per_unit: null
     case_forwarding_per_box: 1.50
@@ -222,6 +228,7 @@ prep_centers:
     polybag_fee: 0.0
     bubble_wrap_fee: null
     bundle_fee: 0.60
+    hazmat_fee: 1.25
     sticker_removal_fee: null
     receiving_fee_per_unit: 0.0
     case_forwarding_per_box: null
@@ -257,6 +264,7 @@ prep_centers:
     polybag_fee: 0.0
     bubble_wrap_fee: null
     bundle_fee: 1.75              # a bundle of up to 5 counts as 2 units
+    hazmat_fee: null
     sticker_removal_fee: 0.0
     receiving_fee_per_unit: 0.0
     case_forwarding_per_box: null
@@ -286,6 +294,7 @@ prep_centers:
     polybag_fee: null
     bubble_wrap_fee: null
     bundle_fee: null
+    hazmat_fee: null
     sticker_removal_fee: null
     receiving_fee_per_unit: null
     case_forwarding_per_box: null
@@ -315,6 +324,7 @@ prep_centers:
     polybag_fee: null
     bubble_wrap_fee: null
     bundle_fee: null
+    hazmat_fee: null
     sticker_removal_fee: null
     receiving_fee_per_unit: null
     case_forwarding_per_box: null
@@ -344,6 +354,7 @@ prep_centers:
     polybag_fee: null
     bubble_wrap_fee: null
     bundle_fee: null
+    hazmat_fee: null
     sticker_removal_fee: null
     receiving_fee_per_unit: null
     case_forwarding_per_box: null
